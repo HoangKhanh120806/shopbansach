@@ -50,6 +50,7 @@ fun ChatListScreen(
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
             android.widget.Toast.makeText(context, "Lỗi: $it", android.widget.Toast.LENGTH_LONG).show()
+            viewModel.clearErrorMessage()
         }
     }
 
@@ -66,11 +67,11 @@ fun ChatListScreen(
         }
     ) { padding ->
         if (uiState.isLoading && uiState.chatRooms.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else if (uiState.chatRooms.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Chat, null, modifier = Modifier.size(64.dp), tint = Color.Gray.copy(alpha = 0.3f))
                     Text("Chưa có cuộc hội thoại nào", color = Color.Gray)
@@ -80,7 +81,7 @@ fun ChatListScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
-                items(uiState.chatRooms) { room ->
+                items(uiState.chatRooms, key = { it.id }) { room ->
                     val otherUserId = room.participantIds.find { it != currentUserId } ?: ""
                     val otherUserName = room.participantNames[otherUserId] ?: "Người dùng"
                     val otherUserAvatar = room.participantAvatars[otherUserId]
@@ -92,7 +93,9 @@ fun ChatListScreen(
                         avatarUrl = otherUserAvatar,
                         unreadCount = room.unreadCounts[currentUserId] ?: 0,
                         onClick = {
-                            navController.navigate(Screen.Chat.createRoute(otherUserId))
+                            if (otherUserId.isNotBlank()) {
+                                navController.navigate(Screen.Chat.createRoute(otherUserId))
+                            }
                         }
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
@@ -111,7 +114,7 @@ fun ChatRoomItem(
     unreadCount: Int = 0,
     onClick: () -> Unit
 ) {
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val sdf = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val time = sdf.format(Date(timestamp))
 
     Row(

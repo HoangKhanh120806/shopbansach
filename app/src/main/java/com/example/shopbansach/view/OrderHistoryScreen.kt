@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.viewmodel.OrderViewModel
@@ -64,12 +66,21 @@ fun OrderHistoryScreen(
     ) { padding ->
         when {
             uiState.isLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
+            uiState.errorMessage != null -> {
+                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(uiState.errorMessage ?: "Đã xảy ra lỗi", color = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { viewModel.loadUserOrders() }) { Text("Thử lại") }
+                    }
+                }
+            }
             uiState.orders.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             Icons.Default.ShoppingBag,
@@ -90,7 +101,7 @@ fun OrderHistoryScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    items(uiState.orders) { order ->
+                    items(uiState.orders, key = { it.id }) { order ->
                         OrderItemCard(order)
                     }
                 }
@@ -101,7 +112,7 @@ fun OrderHistoryScreen(
 
 @Composable
 fun OrderItemCard(order: Order) {
-    val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val dateString = dateFormat.format(Date(order.createdAt))
 
     Card(
@@ -121,24 +132,20 @@ fun OrderItemCard(order: Order) {
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
+                val statusColor = when {
+                    Constants.isCompletedStatus(order.status) -> Color(0xFF4CAF50)
+                    order.status == Constants.OrderStatus.SHIPPING -> MaterialTheme.colorScheme.primary
+                    Constants.isCancelledStatus(order.status) -> Color.Red
+                    else -> Color.Gray
+                }
                 Surface(
-                    color = when (order.status) {
-                        "Đã giao" -> Color(0xFF4CAF50).copy(alpha = 0.1f)
-                        "Đang giao" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                        "Hủy" -> Color.Red.copy(alpha = 0.1f)
-                        else -> Color.Gray.copy(alpha = 0.1f)
-                    },
+                    color = statusColor.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
                         text = order.status,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = when (order.status) {
-                            "Đã giao" -> Color(0xFF4CAF50)
-                            "Đang giao" -> MaterialTheme.colorScheme.primary
-                            "Hủy" -> Color.Red
-                            else -> Color.Gray
-                        },
+                        color = statusColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -174,12 +181,11 @@ fun OrderItemCard(order: Order) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        
-                        // Hiển thị tên shop của sản phẩm trong lịch sử
+
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Storefront, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(firstItem.shopName, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(firstItem.shopName.ifBlank { "Cửa hàng sách" }, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
 
                         if (order.items.size > 1) {

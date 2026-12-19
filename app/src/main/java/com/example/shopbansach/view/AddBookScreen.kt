@@ -46,9 +46,10 @@ import com.example.shopbansach.viewmodel.factory.BookViewModelFactory
 fun AddBookScreen(navController: NavController) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    
+    val cloudinaryRepository = remember(context) { CloudinaryRepository(context.applicationContext) }
+
     val viewModel: BookViewModel = viewModel(
-        factory = BookViewModelFactory(CloudinaryRepository(context))
+        factory = BookViewModelFactory(cloudinaryRepository)
     )
     
     val actionState by viewModel.actionState.collectAsState()

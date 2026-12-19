@@ -2,6 +2,7 @@ package com.example.shopbansach.data.repository
 
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.data.model.User
+import com.example.shopbansach.data.model.UserRole
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
@@ -73,13 +74,16 @@ class FirebaseBookRepository {
         return try {
             val snapshot = booksCollection
                 .orderBy("rating", Query.Direction.DESCENDING)
-                .orderBy(FieldPath.documentId())
                 .limit(10)
                 .get().await()
             snapshot.toObjects(Book::class.java)
         } catch (e: Exception) {
-            val snapshot = booksCollection.limit(10).get().await()
-            snapshot.toObjects(Book::class.java)
+            try {
+                val snapshot = booksCollection.limit(10).get().await()
+                snapshot.toObjects(Book::class.java)
+            } catch (fallbackEx: Exception) {
+                emptyList()
+            }
         }
     }
 
@@ -140,7 +144,7 @@ class FirebaseBookRepository {
             val snapshot = booksCollection.whereEqualTo("category", category).limit(50).get().await()
             snapshot.toObjects(Book::class.java)
         } catch (e: Exception) {
-            manualSearchFallback(category)
+            emptyList()
         }
     }
     
@@ -167,43 +171,68 @@ class FirebaseBookRepository {
         }
     }
 
-    suspend fun addBook(book: Book): Result<Unit> {
+    suspend fun addBook(book: Book, isUpdate: Boolean = false): Result<Unit> {
         return try {
+            if (book.id.isBlank()) throw Exception("Mã sách không hợp lệ")
+            if (book.price <= 0) throw Exception("Giá sách phải lớn hơn 0")
+            if (book.stock < 0 || book.pages < 0) throw Exception("Số lượng và số trang không hợp lệ")
+
             val currentUserId = auth.currentUser?.uid ?: throw Exception("Chưa đăng nhập")
             val userSnapshot = firestore.collection("users").document(currentUserId).get().await()
             val currentUser = userSnapshot.toObject(User::class.java)
-            
-            val shopName = currentUser?.shopName?.ifEmpty { currentUser.name } ?: currentUser?.name ?: "Người bán"
-            val shopAvatar = currentUser?.shopAvatarUrl ?: currentUser?.avatarUrl
+                ?: throw Exception("Không tìm thấy thông tin người dùng")
+
+            if (currentUser.role != UserRole.SELLER && currentUser.role != UserRole.ADMIN) {
+                throw Exception("Bạn chưa có quyền đăng hoặc chỉnh sửa sách")
+            }
+
+            val shopName = currentUser.shopName?.ifBlank { currentUser.name } ?: currentUser.name.ifBlank { "Người bán" }
+            val shopAvatar = currentUser.shopAvatarUrl ?: currentUser.avatarUrl
 
             val docRef = booksCollection.document(book.id)
             val existingDoc = docRef.get().await()
 
+            if (isUpdate && !existingDoc.exists()) {
+                throw Exception("Sách không còn tồn tại hoặc đã bị xóa")
+            }
+            if (!isUpdate && existingDoc.exists()) {
+                throw Exception("Mã sách đã tồn tại")
+            }
+
             if (existingDoc.exists()) {
                 val ownerId = existingDoc.getString("ownerId")
-                val role = userSnapshot.getString("role")
-                if (ownerId != currentUserId && role != "ADMIN") throw Exception("Không có quyền")
-                
-                val updates = mapOf(
-                    "title" to book.title,
-                    "titleLowercase" to book.title.lowercase(Locale.ROOT),
-                    "author" to book.author,
+                if (ownerId != currentUserId && currentUser.role != UserRole.ADMIN) {
+                    throw Exception("Không có quyền chỉnh sửa sách này")
+                }
+
+                val updates = mutableMapOf<String, Any?>(
+                    "title" to book.title.trim(),
+                    "titleLowercase" to book.title.trim().lowercase(Locale.ROOT),
+                    "author" to book.author.trim(),
                     "price" to book.price,
                     "pages" to book.pages,
-                    "synopsis" to book.synopsis,
+                    "synopsis" to book.synopsis.trim(),
                     "imageUrl" to book.imageUrl,
                     "category" to book.category,
-                    "stock" to book.stock,
-                    "shopName" to shopName,
-                    "shopAvatarUrl" to shopAvatar
-                ).filterValues { it != null }
-                docRef.update(updates).await()
+                    "stock" to book.stock
+                )
+                // Chỉ cập nhật thông tin Shop nếu chính chủ sở hữu đang sửa (tránh Admin ghi đè tên Shop của Seller)
+                if (ownerId == currentUserId) {
+                    updates["shopName"] = shopName
+                    updates["shopAvatarUrl"] = shopAvatar
+                }
+                docRef.update(updates.filterValues { it != null }).await()
             } else {
                 val bookWithShopInfo = book.copy(
+                    title = book.title.trim(),
+                    author = book.author.trim(),
+                    synopsis = book.synopsis.trim(),
                     ownerId = currentUserId,
                     shopName = shopName,
                     shopAvatarUrl = shopAvatar,
-                    titleLowercase = book.title.lowercase(Locale.ROOT)
+                    titleLowercase = book.title.trim().lowercase(Locale.ROOT),
+                    rating = 0.0,
+                    reviewCount = 0
                 )
                 docRef.set(bookWithShopInfo).await()
             }
@@ -215,6 +244,9 @@ class FirebaseBookRepository {
 
     suspend fun updateStockWithCheck(bookId: String, quantityPurchased: Int): Result<Unit> {
         return try {
+            if (bookId.isBlank() || quantityPurchased <= 0) {
+                throw Exception("Số lượng mua không hợp lệ")
+            }
             val bookRef = booksCollection.document(bookId)
             firestore.runTransaction { transaction ->
                 val snapshot = transaction.get(bookRef)

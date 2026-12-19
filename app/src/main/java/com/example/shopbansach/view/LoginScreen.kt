@@ -61,7 +61,8 @@ fun LoginScreen(
     }
 
     fun performLogin() {
-        val emailError = Validator.validateEmail(email)
+        val cleanEmail = email.trim()
+        val emailError = Validator.validateEmail(cleanEmail)
         val passwordError = Validator.validatePassword(password)
 
         if (emailError != null) {
@@ -72,8 +73,8 @@ fun LoginScreen(
             Toast.makeText(context, passwordError, Toast.LENGTH_SHORT).show()
             return
         }
-        
-        viewModel.login(email, password)
+
+        viewModel.login(cleanEmail, password)
     }
 
     Column(

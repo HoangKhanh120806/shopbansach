@@ -40,9 +40,12 @@ class HomeViewModel : ViewModel() {
     private val PAGE_SIZE = 10L
     private var totalBooksCount: Long = 0
     private var loadJob: Job? = null
+    private var authJob: Job? = null
+    private var refreshJob: Job? = null
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-        viewModelScope.launch {
+        authJob?.cancel()
+        authJob = viewModelScope.launch {
             if (firebaseAuth.currentUser != null) {
                 val user = authRepository.getCurrentUserData()
                 _uiState.update { it.copy(currentUser = user) }
@@ -58,19 +61,20 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun loadInitialData() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val featured = bookRepository.getFeaturedBooks()
                 totalBooksCount = bookRepository.getTotalBooksCount()
                 val totalPages = ceil(totalBooksCount.toDouble() / PAGE_SIZE).toInt().coerceAtLeast(1)
-                
+
                 _uiState.update { it.copy(
-                    featuredBooks = featured, 
+                    featuredBooks = featured,
                     totalPages = totalPages,
-                    isLoading = false 
+                    isLoading = false
                 ) }
-                loadNewArrivals(1)
+                loadNewArrivals(1, forceRefresh = true)
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message) }
             }
@@ -78,18 +82,19 @@ class HomeViewModel : ViewModel() {
     }
 
     fun loadNewArrivals(page: Int, forceRefresh: Boolean = false) {
-        if (page < 1 || (page > _uiState.value.totalPages && _uiState.value.totalPages > 0)) return
-        
-        // Tránh tải lại nếu trang hiện tại đang hiển thị và không phải đang load, TRỪ KHI forceRefresh = true
+        val totalPages = _uiState.value.totalPages
+        if (page < 1 || (totalPages > 0 && page > totalPages)) return
+
         if (!forceRefresh && page == _uiState.value.currentPage && _uiState.value.newArrivals.isNotEmpty() && !_uiState.value.isNewArrivalsLoading) return
 
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            // Ngay lập tức xóa sách cũ và bật trạng thái loading (chỉ xóa nếu force hoặc sang trang mới)
+            val isPageChanged = page != _uiState.value.currentPage
             _uiState.update { it.copy(
-                isNewArrivalsLoading = true, 
+                isNewArrivalsLoading = true,
+                errorMessage = null,
                 currentPage = page,
-                newArrivals = if (page != _uiState.value.currentPage || forceRefresh) emptyList() else it.newArrivals
+                newArrivals = if (isPageChanged || forceRefresh) emptyList() else it.newArrivals
             ) }
 
             try {
@@ -100,25 +105,32 @@ class HomeViewModel : ViewModel() {
                     pageHistory.containsKey(page - 1) -> {
                         bookRepository.getAllBooksPaged(PAGE_SIZE, pageHistory[page - 1])
                     }
-                    page == _uiState.value.totalPages -> {
+                    page == _uiState.value.totalPages && totalBooksCount > 0 -> {
                         val lastPageLimit = if (totalBooksCount % PAGE_SIZE == 0L) PAGE_SIZE else totalBooksCount % PAGE_SIZE
                         bookRepository.getLastPage(lastPageLimit)
                     }
                     else -> {
-                        // Nếu nhảy trang mà không có cursor, tải từ đầu
-                        bookRepository.getAllBooksPaged(PAGE_SIZE, null)
+                        // Duyệt tuần tự từ cursor gần nhất đã cache để tới đúng trang cần xem
+                        var startPage = (page - 1 downTo 1).firstOrNull { pageHistory.containsKey(it) } ?: 0
+                        var cursor = if (startPage > 0) pageHistory[startPage] else null
+                        var currentResult = FirebaseBookRepository.BookPage(emptyList(), null, true)
+                        for (step in (startPage + 1)..page) {
+                            currentResult = bookRepository.getAllBooksPaged(PAGE_SIZE, cursor)
+                            pageHistory[step] = currentResult.lastDocument
+                            cursor = currentResult.lastDocument
+                            if (currentResult.isLastPage) break
+                        }
+                        currentResult
                     }
                 }
-                
-                // Lưu cursor của trang vừa tải thành công
+
                 pageHistory[page] = result.lastDocument
-                
-                // Lọc bỏ sách trùng với top 5 Featured
+
                 val featuredIds = _uiState.value.featuredBooks.take(5).map { it.id }.toSet()
                 val filteredBooks = result.books
                     .filter { it.id !in featuredIds }
                     .distinctBy { it.id }
-                
+
                 _uiState.update { it.copy(
                     newArrivals = filteredBooks,
                     isLastPage = result.isLastPage,
@@ -131,16 +143,19 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshData() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             try {
-                // Làm mới cả sách nổi bật và danh sách mới nhất
                 val featured = bookRepository.getFeaturedBooks()
-                _uiState.update { it.copy(featuredBooks = featured) }
-                
-                // Ép buộc tải lại dữ liệu mới từ Server
-                loadNewArrivals(_uiState.value.currentPage, forceRefresh = true)
+                totalBooksCount = bookRepository.getTotalBooksCount()
+                val totalPages = ceil(totalBooksCount.toDouble() / PAGE_SIZE).toInt().coerceAtLeast(1)
+                pageHistory.clear()
+                val targetPage = _uiState.value.currentPage.coerceIn(1, totalPages)
+                _uiState.update { it.copy(featuredBooks = featured, totalPages = totalPages, errorMessage = null) }
+
+                loadNewArrivals(targetPage, forceRefresh = true)
             } catch (e: Exception) {
-                // Bỏ qua lỗi
+                _uiState.update { it.copy(errorMessage = e.message) }
             }
         }
     }

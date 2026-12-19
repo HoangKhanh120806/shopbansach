@@ -53,8 +53,9 @@ fun EditBookScreen(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val cloudinaryRepository = remember(context) { CloudinaryRepository(context.applicationContext) }
     val editViewModel: BookViewModel = viewModel(
-        factory = BookViewModelFactory(CloudinaryRepository(context))
+        factory = BookViewModelFactory(cloudinaryRepository)
     )
     
     val detailState by detailViewModel.uiState.collectAsState()
@@ -129,8 +130,16 @@ fun EditBookScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (detailState.isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (detailState.errorMessage != null && detailState.book == null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(detailState.errorMessage ?: "Không thể tải thông tin sách", color = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { detailViewModel.getBookDetail(bookId) }) { Text("Thử lại") }
+                }
             }
         } else {
             Column(

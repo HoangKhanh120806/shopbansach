@@ -22,8 +22,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.shopbansach.ui.auth.AuthButton
-import com.example.shopbansach.ui.auth.AuthColors
 import com.example.shopbansach.ui.auth.AuthTextField
+import com.example.shopbansach.utils.Validator
 import com.example.shopbansach.viewmodel.AuthState
 import com.example.shopbansach.viewmodel.AuthViewModel
 
@@ -53,7 +53,13 @@ fun ForgotPasswordScreen(
     }
 
     val handleSendLink = {
-        viewModel.forgotPassword(email)
+        val cleanEmail = email.trim()
+        val emailError = Validator.validateEmail(cleanEmail)
+        if (emailError != null) {
+            Toast.makeText(context, emailError, Toast.LENGTH_SHORT).show()
+        } else {
+            viewModel.forgotPassword(cleanEmail)
+        }
     }
 
     Scaffold(

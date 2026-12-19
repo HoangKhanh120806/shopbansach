@@ -25,39 +25,45 @@ import coil.compose.AsyncImage
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.data.repository.OrderRepository
 import com.example.shopbansach.navigation.Screen
-import com.example.shopbansach.ui.auth.AuthColors
 import com.example.shopbansach.utils.CurrencyUtils
 
 @Composable
 fun ThankYouScreen(navController: NavController, orderId: String) {
     val orderRepository = remember { OrderRepository() }
-    var order by remember { mutableStateOf<Order?>(null) }
+    var orders by remember { mutableStateOf<List<Order>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
     LaunchedEffect(orderId) {
-        order = orderRepository.getOrderById(orderId)
+        val ids = orderId.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        orders = ids.mapNotNull { id -> orderRepository.getOrderById(id) }
         isLoading = false
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AuthColors.Background)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         if (isLoading) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        } else if (order == null) {
+        } else if (orders.isEmpty()) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Không tìm thấy thông tin đơn hàng")
-                Button(onClick = { navController.navigate(Screen.Home.route) }) {
+                Text("Không tìm thấy thông tin đơn hàng", color = MaterialTheme.colorScheme.onBackground)
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }) {
                     Text("Quay về trang chủ")
                 }
             }
         } else {
-            val currentOrder = order!!
+            val totalCombinedPrice = orders.sumOf { it.totalPrice }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -72,68 +78,103 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                     style = MaterialTheme.typography.displayMedium.copy(
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFAC865C)
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 )
 
                 Text(
-                    text = "Đơn hàng của bạn đã được xác nhận.",
+                    text = if (orders.size > 1) {
+                        "${orders.size} đơn hàng theo từng shop đã được xác nhận."
+                    } else {
+                        "Đơn hàng của bạn đã được xác nhận."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
-                    color = AuthColors.Primary,
-                    modifier = Modifier.padding(top = 8.dp)
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 8.dp),
+                    textAlign = TextAlign.Center
                 )
 
                 Spacer(modifier = Modifier.height(40.dp))
 
-                // Order Card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(16.dp)),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp)
+                orders.forEachIndexed { index, currentOrder ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(8.dp, RoundedCornerShape(16.dp)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text(
-                            text = "Mã đơn hàng: #${currentOrder.id.takeLast(8).uppercase()}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        currentOrder.items.forEach { item ->
-                            OrderItemRow(
-                                title = item.title,
-                                author = item.author,
-                                price = CurrencyUtils.formatPrice(item.price),
-                                quantity = item.quantity,
-                                imageUrl = item.imageUrl
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp), thickness = 0.5.dp)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(24.dp)
                         ) {
                             Text(
-                                text = "Tổng thanh toán:",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Medium
+                                text = "Mã đơn hàng: #${currentOrder.id.takeLast(8).uppercase()}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = CurrencyUtils.formatPrice(currentOrder.totalPrice),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            currentOrder.items.forEach { item ->
+                                OrderItemRow(
+                                    title = item.title,
+                                    author = item.author,
+                                    price = CurrencyUtils.formatPrice(item.price),
+                                    quantity = item.quantity,
+                                    imageUrl = item.imageUrl
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp), thickness = 0.5.dp)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (orders.size > 1) "Thành tiền đơn này:" else "Tổng thanh toán:",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = CurrencyUtils.formatPrice(currentOrder.totalPrice),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
+                    }
+                    if (index < orders.lastIndex) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
+
+                if (orders.size > 1) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tổng cộng (${orders.size} đơn):",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = CurrencyUtils.formatPrice(totalCombinedPrice),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 
@@ -141,7 +182,7 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
 
                 // Action Buttons
                 Button(
-                    onClick = { 
+                    onClick = {
                         navController.navigate(Screen.OrderHistory.route) {
                             popUpTo(Screen.Home.route)
                         }
@@ -149,23 +190,29 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAC865C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(28.dp)
                 ) {
-                    Text("Xem lịch sử đơn hàng", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Xem lịch sử đơn hàng",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
                     text = "Tiếp tục mua sắm",
-                    modifier = Modifier.clickable { 
+                    modifier = Modifier.clickable {
                         navController.navigate(Screen.Home.route) {
                             popUpTo(Screen.Home.route) { inclusive = true }
+                            launchSingleTop = true
                         }
                     },
                     style = MaterialTheme.typography.bodyLarge,
-                    color = AuthColors.Primary,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
                 )
@@ -181,7 +228,7 @@ fun OrderItemRow(title: String, author: String, price: String, quantity: Int, im
             modifier = Modifier
                 .size(50.dp, 70.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFFE4E2DD))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             AsyncImage(
                 model = imageUrl,
@@ -192,8 +239,19 @@ fun OrderItemRow(title: String, author: String, price: String, quantity: Int, im
         }
         Spacer(modifier = Modifier.width(16.dp))
         Column {
-            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text = "$author | SL: $quantity", fontSize = 12.sp, color = AuthColors.Hint)
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$author | SL: $quantity",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(text = price, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
         }
     }

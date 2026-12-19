@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,11 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.navigation.Screen
 import com.example.shopbansach.utils.CurrencyUtils
+import com.example.shopbansach.utils.OrderStatusDialog
 import com.example.shopbansach.viewmodel.SellerOrderViewModel
+import com.google.firebase.auth.FirebaseAuth
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -38,6 +40,7 @@ fun SellerOrderManageScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val currentSellerId = remember { FirebaseAuth.getInstance().currentUser?.uid ?: "" }
 
     LaunchedEffect(uiState.errorMessage, uiState.successMessage) {
         uiState.errorMessage?.let {
@@ -58,6 +61,11 @@ fun SellerOrderManageScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadOrders() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
                 }
             )
         }
@@ -76,11 +84,16 @@ fun SellerOrderManageScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(uiState.orders) { order ->
+                items(uiState.orders, key = { it.id }) { order ->
                     SellerOrderItemCard(
                         order = order,
+                        currentSellerId = currentSellerId,
                         onStatusChange = { newStatus -> viewModel.updateOrderStatus(order.id, newStatus) },
-                        onChatClick = { navController.navigate(Screen.Chat.createRoute(order.userId)) }
+                        onChatClick = {
+                            if (order.userId.isNotBlank()) {
+                                navController.navigate(Screen.Chat.createRoute(order.userId))
+                            }
+                        }
                     )
                 }
             }
@@ -91,11 +104,21 @@ fun SellerOrderManageScreen(
 @Composable
 fun SellerOrderItemCard(
     order: Order,
+    currentSellerId: String,
     onStatusChange: (String) -> Unit,
     onChatClick: () -> Unit
 ) {
     var showStatusDialog by remember { mutableStateOf(false) }
-    val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+
+    val sellerItems = remember(order.items, currentSellerId) {
+        val ownItems = order.items.filter { it.ownerId == currentSellerId }
+        ownItems.ifEmpty { order.items }
+    }
+    val sellerSubtotal = remember(sellerItems) {
+        sellerItems.sumOf { it.price * it.quantity }
+    }
+    val isMultiSellerOrder = order.sellerIds.size > 1 || sellerItems.size < order.items.size
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -124,8 +147,13 @@ fun SellerOrderItemCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "Khách hàng: ${order.shippingAddress.fullName}", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(text = "SĐT: ${order.shippingAddress.phoneNumber}", fontSize = 13.sp, color = Color.Gray)
+                    val addressText = listOf(order.shippingAddress.addressDetail, order.shippingAddress.city)
+                        .filter { it.isNotBlank() }
+                        .joinToString(", ")
+                    if (addressText.isNotEmpty()) {
+                        Text(text = "Địa chỉ: $addressText", fontSize = 13.sp, color = Color.Gray)
+                    }
                 }
-                // Nút Chat với khách hàng
                 IconButton(
                     onClick = onChatClick,
                     modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
@@ -135,16 +163,19 @@ fun SellerOrderItemCard(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            order.items.forEach { item ->
+            sellerItems.forEach { item ->
                 Text(text = "• ${item.quantity}x ${item.title}", fontSize = 13.sp)
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(text = "Tổng tiền:", fontWeight = FontWeight.Bold)
                 Text(
-                    text = CurrencyUtils.formatPrice(order.totalPrice),
+                    text = if (isMultiSellerOrder) "Doanh thu shop:" else "Tổng tiền:",
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = CurrencyUtils.formatPrice(if (isMultiSellerOrder) sellerSubtotal else order.totalPrice),
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -153,29 +184,10 @@ fun SellerOrderItemCard(
     }
 
     if (showStatusDialog) {
-        AlertDialog(
-            onDismissRequest = { showStatusDialog = false },
-            title = { Text("Cập nhật trạng thái") },
-            text = {
-                Column {
-                    val statuses = listOf(
-                        Constants.OrderStatus.PENDING,
-                        Constants.OrderStatus.SHIPPING,
-                        Constants.OrderStatus.COMPLETED,
-                        Constants.OrderStatus.CANCELLED
-                    )
-                    statuses.forEach { status ->
-                        TextButton(
-                            onClick = {
-                                onStatusChange(status)
-                                showStatusDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(status) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showStatusDialog = false }) { Text("Đóng") } }
+        OrderStatusDialog(
+            currentStatus = order.status,
+            onDismiss = { showStatusDialog = false },
+            onSelectStatus = onStatusChange
         )
     }
 }

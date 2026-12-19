@@ -70,16 +70,21 @@ class AdminUserViewModel(
 
     fun changeUserRole(userId: String, newRole: UserRole) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val targetUser = _uiState.value.users.find { it.id == userId }
+            if (targetUser?.role == UserRole.ADMIN) {
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Không thể thay đổi quyền tài khoản Admin") }
+                return@launch
+            }
             val result = repository.updateUserRole(userId, newRole)
             if (result.isSuccess) {
-                // TẠO THÔNG BÁO KHI DUYỆT NGƯỜI BÁN
                 if (newRole == UserRole.SELLER) {
                     notificationRepository.createNotification(
                         Notification(
                             userId = userId,
-                            title = "Chúc mừng!",
-                            message = "Yêu cầu bán hàng của bạn đã được Admin phê duyệt. Bạn có thể đăng bán sách ngay bây giờ."
+                            title = "Shop của bạn đã được duyệt!",
+                            message = "Yêu cầu bán hàng của bạn đã được Admin phê duyệt. Nhấn để vào Quản lý Shop ngay.",
+                            type = "SHOP"
                         )
                     )
                 } else if (newRole == UserRole.USER) {
@@ -93,7 +98,7 @@ class AdminUserViewModel(
                 }
 
                 _uiState.update { it.copy(actionSuccessMessage = "Đã cập nhật quyền thành ${newRole.name}") }
-                loadUsers() 
+                loadUsers()
             } else {
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Lỗi đổi quyền: ${result.exceptionOrNull()?.message}") }
             }
@@ -101,18 +106,45 @@ class AdminUserViewModel(
     }
 
     fun updateUserInfo(userId: String, newName: String, newShopName: String?) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Tên người dùng không được để trống") }
+            return
+        }
+        val cleanShopName = newShopName?.trim()
+        if (cleanShopName != null && cleanShopName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Tên shop không được để trống") }
+            return
+        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                repository.updateUserProfile(userId, newName)
-                if (newShopName != null) {
-                    repository.updateShopName(userId, newShopName)
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val profileResult = repository.updateUserProfile(userId, cleanName)
+            if (profileResult.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Lỗi cập nhật tên: ${profileResult.exceptionOrNull()?.message}"
+                    )
                 }
-                _uiState.update { it.copy(actionSuccessMessage = "Đã cập nhật thông tin thành công") }
-                loadUsers()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = "Lỗi cập nhật: ${e.message}") }
+                return@launch
             }
+
+            if (cleanShopName != null) {
+                val shopResult = repository.updateShopName(userId, cleanShopName)
+                if (shopResult.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Lỗi cập nhật tên shop: ${shopResult.exceptionOrNull()?.message}"
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            _uiState.update { it.copy(actionSuccessMessage = "Đã cập nhật thông tin thành công") }
+            loadUsers()
         }
     }
 

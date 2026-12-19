@@ -2,10 +2,10 @@ package com.example.shopbansach.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.shopbansach.data.model.Order
-import com.example.shopbansach.data.repository.OrderRepository
-import com.example.shopbansach.data.repository.FirebaseBookRepository
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.repository.AuthRepository
+import com.example.shopbansach.data.repository.FirebaseBookRepository
+import com.example.shopbansach.data.repository.OrderRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,47 +42,44 @@ class AdminStatisticsViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val orders = orderRepository.getAllOrders()
-                val books = bookRepository.getAllBooks(limit = 1000)
+                val bookCount = bookRepository.getTotalBooksCount().toInt()
                 val users = authRepository.getAllUsers()
-                
-                // Thống kê doanh thu (Chỉ tính đơn hàng thành công)
-                val completedStatuses = listOf("đã giao", "hoàn thành", "thành công")
-                val revenue = orders.filter { it.status.trim().lowercase() in completedStatuses }.sumOf { it.totalPrice }
+
+                val revenue = orders.filter { Constants.isCompletedStatus(it.status) }.sumOf { it.totalPrice }
                 val orderCount = orders.size
-                val bookCount = books.size
                 val userCount = users.size
-                
+
                 val statusMap = orders.groupingBy { it.status }.eachCount()
-                
+
                 val bookSales = mutableMapOf<String, Int>()
-                val shopRevenueMap = mutableMapOf<String, Long>()
-                
-                // Tạo bản đồ userId -> ShopName để tra cứu nhanh
-                val userIdToShopName = users.associate { it.id to (it.shopName ?: it.name) }
+                val shopRevenueByOwnerId = mutableMapOf<String, Long>()
+
+                val userIdToShopName = users.associate {
+                    val displayName = it.shopName?.ifBlank { null } ?: it.name.ifBlank { "Shop ẩn" }
+                    it.id to displayName
+                }
 
                 orders.forEach { order ->
-                    val status = order.status.trim().lowercase()
-                    // Không tính đơn hủy vào sách bán chạy để số liệu chính xác
-                    if (status != "hủy" && status != "đã hủy") {
+                    if (!Constants.isCancelledStatus(order.status)) {
+                        val isCompleted = Constants.isCompletedStatus(order.status)
                         order.items.forEach { item ->
-                            // Thống kê sách bán chạy
                             bookSales[item.title] = (bookSales[item.title] ?: 0) + item.quantity
-                            
-                            // Thống kê doanh thu theo shop (Chỉ tính đơn thành công)
-                            if (status in completedStatuses) {
-                                val shopName = if (item.ownerId.isNotEmpty()) {
-                                    userIdToShopName[item.ownerId] ?: "Shop ẩn"
-                                } else {
-                                    "Chưa xác định"
-                                }
-                                shopRevenueMap[shopName] = (shopRevenueMap[shopName] ?: 0L) + (item.price * item.quantity)
+
+                            if (isCompleted) {
+                                val ownerKey = item.ownerId.ifBlank { "unknown" }
+                                shopRevenueByOwnerId[ownerKey] = (shopRevenueByOwnerId[ownerKey] ?: 0L) + (item.price * item.quantity)
                             }
                         }
                     }
                 }
-                
+
                 val topBooks = bookSales.toList().sortedByDescending { it.second }.take(10)
-                val topShops = shopRevenueMap.toList().sortedByDescending { it.second }
+                val topShops = shopRevenueByOwnerId.toList()
+                    .sortedByDescending { it.second }
+                    .map { (ownerId, shopRev) ->
+                        val shopName = if (ownerId == "unknown") "Chưa xác định" else userIdToShopName[ownerId] ?: "Shop ẩn"
+                        shopName to shopRev
+                    }
 
                 _uiState.update { it.copy(
                     totalRevenue = revenue,

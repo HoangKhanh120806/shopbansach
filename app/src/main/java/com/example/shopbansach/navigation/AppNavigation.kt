@@ -40,19 +40,39 @@ fun AppNavigation(
     val wishlistViewModel: WishlistViewModel = viewModel()
     
     var startDestination by remember { mutableStateOf<String?>(null) }
-    var hasNavigatedFromNotification by remember { mutableStateOf(false) }
+    var lastHandledNotification by remember { mutableStateOf<Pair<String?, String?>?>(null) }
 
-    // Xử lý điều hướng từ thông báo
+    // Xử lý điều hướng từ thông báo (chỉ chạy khi đã đăng nhập)
     LaunchedEffect(startNotificationType, startDataId, startDestination) {
-        if (!hasNavigatedFromNotification && startNotificationType != null && startDataId != null && startDestination != null) {
+        val currentAuthUser = FirebaseAuth.getInstance().currentUser
+        val key = startNotificationType to startDataId
+        if (
+            startNotificationType != null &&
+            startDestination != null &&
+            startDestination != Screen.Login.route &&
+            currentAuthUser != null &&
+            lastHandledNotification != key
+        ) {
             when (startNotificationType) {
                 "CHAT" -> {
-                    navController.navigate(Screen.Chat.createRoute(startDataId))
-                    hasNavigatedFromNotification = true
+                    if (!startDataId.isNullOrBlank()) {
+                        navController.navigate(Screen.Chat.createRoute(startDataId))
+                    } else {
+                        navController.navigate(Screen.ChatList.route)
+                    }
+                    lastHandledNotification = key
                 }
                 "ORDER" -> {
                     navController.navigate(Screen.OrderHistory.route)
-                    hasNavigatedFromNotification = true
+                    lastHandledNotification = key
+                }
+                "SELLER_ORDER" -> {
+                    navController.navigate(Screen.SellerOrderManage.route)
+                    lastHandledNotification = key
+                }
+                "SHOP" -> {
+                    navController.navigate(Screen.MyShop.route)
+                    lastHandledNotification = key
                 }
             }
         }
@@ -62,8 +82,9 @@ fun AppNavigation(
         if (currentUser == null) {
             startDestination = Screen.Login.route
         } else {
-            try {
-                val userData = authRepository.getCurrentUserData()
+            val userResult = authRepository.getCurrentUserDataResult()
+            if (userResult.isSuccess) {
+                val userData = userResult.getOrNull()
                 if (userData != null) {
                     startDestination = if (userData.role == UserRole.ADMIN) {
                         Screen.AdminHome.route
@@ -74,9 +95,9 @@ fun AppNavigation(
                     authRepository.logout()
                     startDestination = Screen.Login.route
                 }
-            } catch (e: Exception) {
-                authRepository.logout()
-                startDestination = Screen.Login.route
+            } else {
+                // Giữ nguyên phiên đăng nhập khi mất mạng / lỗi tạm thời
+                startDestination = Screen.Home.route
             }
         }
     }
@@ -172,11 +193,23 @@ fun AppNavigation(
             }
 
             composable(route = Screen.MyShop.route) {
-                MyShopScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.SELLER, UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    MyShopScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.AddBook.route) {
-                AddBookScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.SELLER, UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AddBookScreen(navController = navController)
+                }
             }
 
             composable(
@@ -184,7 +217,13 @@ fun AppNavigation(
                 arguments = listOf(navArgument("bookId") { type = NavType.StringType })
             ) { backStackEntry ->
                 val bookId = backStackEntry.arguments?.getString("bookId") ?: ""
-                EditBookScreen(navController = navController, bookId = bookId)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.SELLER, UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    EditBookScreen(navController = navController, bookId = bookId)
+                }
             }
 
             composable(route = Screen.Login.route) {
@@ -200,23 +239,53 @@ fun AppNavigation(
             }
 
             composable(route = Screen.AdminHome.route) {
-                AdminHomeScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AdminHomeScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.AdminUserManage.route) {
-                AdminUserManageScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AdminUserManageScreen(navController = navController)
+                }
             }
-            
+
             composable(route = Screen.AdminBookManage.route) {
-                AdminBookManageScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AdminBookManageScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.AdminOrderManage.route) {
-                AdminOrderManageScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AdminOrderManageScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.AdminStatistics.route) {
-                AdminStatisticsScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    AdminStatisticsScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.AddressList.route) {
@@ -244,11 +313,23 @@ fun AppNavigation(
             }
 
             composable(route = Screen.SellerOrderManage.route) {
-                SellerOrderManageScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.SELLER, UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    SellerOrderManageScreen(navController = navController)
+                }
             }
 
             composable(route = Screen.RevenueDetail.route) {
-                RevenueDetailScreen(navController = navController)
+                RoleGuard(
+                    allowedRoles = setOf(UserRole.SELLER, UserRole.ADMIN),
+                    navController = navController,
+                    authRepository = authRepository
+                ) {
+                    RevenueDetailScreen(navController = navController)
+                }
             }
             
             composable(route = Screen.Notifications.route) {
@@ -280,5 +361,40 @@ fun AppNavigation(
                 ChatListScreen(navController = navController, viewModel = chatViewModel)
             }
         }
+    }
+}
+
+@Composable
+private fun RoleGuard(
+    allowedRoles: Set<UserRole>,
+    navController: androidx.navigation.NavHostController,
+    authRepository: AuthRepository,
+    content: @Composable () -> Unit
+) {
+    var isAuthorized by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(allowedRoles) {
+        val user = try {
+            authRepository.getCurrentUserData()
+        } catch (_: Exception) {
+            null
+        }
+        val allowed = user != null && user.role in allowedRoles
+        isAuthorized = allowed
+        if (!allowed) {
+            val target = if (FirebaseAuth.getInstance().currentUser == null) Screen.Login.route else Screen.Home.route
+            navController.navigate(target) {
+                popUpTo(0) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    when (isAuthorized) {
+        true -> content()
+        null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        false -> Box(modifier = Modifier.fillMaxSize())
     }
 }

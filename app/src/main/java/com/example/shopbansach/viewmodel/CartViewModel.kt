@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.shopbansach.data.model.Address
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.data.model.CartItem
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.Notification
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.data.repository.CartRepository
@@ -116,7 +117,9 @@ class CartViewModel(
                 _uiState.update { it.copy(actionState = CartActionState.Success) }
                 loadCartItems()
             } else {
-                _uiState.update { it.copy(actionState = CartActionState.Error("Lỗi thêm vào giỏ hàng")) }
+                _uiState.update {
+                    it.copy(actionState = CartActionState.Error(result.exceptionOrNull()?.message ?: "Lỗi thêm vào giỏ hàng"))
+                }
             }
         }
     }
@@ -138,11 +141,15 @@ class CartViewModel(
     fun updateQuantity(bookId: String, newQuantity: Int) {
         val currentItems = _uiState.value.cartItems
         val item = currentItems.find { it.bookId == bookId } ?: return
-        val finalQty = newQuantity.coerceIn(1, item.stock.coerceAtLeast(1))
+        if (item.stock <= 0) {
+            _uiState.update { it.copy(errorMessage = "\"${item.title}\" đã hết hàng") }
+            return
+        }
+        val finalQty = newQuantity.coerceIn(1, item.stock)
 
         _uiState.update { state ->
-            state.copy(cartItems = state.cartItems.map { 
-                if (it.bookId == bookId) it.copy(quantity = finalQty) else it 
+            state.copy(cartItems = state.cartItems.map {
+                if (it.bookId == bookId) it.copy(quantity = finalQty) else it
             })
         }
         viewModelScope.launch {
@@ -160,87 +167,124 @@ class CartViewModel(
         totalPrice: Long,
         onComplete: (String) -> Unit
     ) {
+        if (checkoutItems.isEmpty() || checkoutItems.any { it.quantity <= 0 }) {
+            _uiState.update { it.copy(errorMessage = "Danh sách sản phẩm thanh toán không hợp lệ") }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val currentUserId = auth.currentUser?.uid ?: throw Exception("Chưa đăng nhập")
 
-                val orderId = firestore.runTransaction { transaction ->
-                    val snapshots = checkoutItems.associateWith { item ->
-                        transaction.get(firestore.collection("books").document(item.bookId))
+                val createdOrders = firestore.runTransaction { transaction ->
+                    val distinctBookIds = checkoutItems.map { it.bookId }.distinct()
+                    val snapshotsByBookId = distinctBookIds.associateWith { bookId ->
+                        transaction.get(firestore.collection("books").document(bookId))
                     }
 
-                    val finalItems = mutableListOf<CartItem>()
-                    val sellerIds = mutableSetOf<String>()
+                    val verifiedItems = mutableListOf<CartItem>()
 
                     checkoutItems.forEach { item ->
-                        val snapshot = snapshots[item] ?: throw Exception("Lỗi sản phẩm")
-                        if (!snapshot.exists()) throw Exception("Sản phẩm không tồn tại")
+                        val snapshot = snapshotsByBookId[item.bookId] ?: throw Exception("Lỗi sản phẩm")
+                        if (!snapshot.exists()) throw Exception("Sản phẩm '${item.title}' không tồn tại")
 
                         val stock = snapshot.getLong("stock") ?: 0L
-                        if (stock < item.quantity.toLong()) throw Exception("Sản phẩm hết hàng")
+                        if (stock < item.quantity.toLong()) {
+                            throw Exception("Sản phẩm '${item.title}' chỉ còn $stock cuốn")
+                        }
 
+                        val authoritativePrice = snapshot.getLong("price") ?: item.price
                         val ownerId = snapshot.getString("ownerId") ?: ""
-                        finalItems.add(item.copy(ownerId = ownerId, stock = stock.toInt()))
-                        if (ownerId.isNotEmpty()) sellerIds.add(ownerId)
+                        val shopName = snapshot.getString("shopName") ?: item.shopName
+                        val title = snapshot.getString("title") ?: item.title
+
+                        if (ownerId.isNotBlank() && ownerId == currentUserId) {
+                            throw Exception("Bạn không thể tự mua sách '$title' của chính mình")
+                        }
+
+                        verifiedItems.add(
+                            item.copy(
+                                title = title,
+                                price = authoritativePrice,
+                                ownerId = ownerId,
+                                shopName = shopName,
+                                stock = stock.toInt()
+                            )
+                        )
                     }
 
-                    checkoutItems.forEach { item ->
-                        val snapshot = snapshots[item]!!
+                    val requestedQuantities = checkoutItems.groupBy { it.bookId }
+                        .mapValues { (_, items) -> items.sumOf { it.quantity.toLong() } }
+
+                    requestedQuantities.forEach { (bookId, qty) ->
+                        val snapshot = snapshotsByBookId.getValue(bookId)
                         val currentStock = snapshot.getLong("stock") ?: 0L
-                        transaction.update(snapshot.reference, "stock", currentStock - item.quantity.toLong())
+                        if (currentStock < qty) throw Exception("Sản phẩm không đủ tồn kho")
+                        transaction.update(snapshot.reference, "stock", currentStock - qty)
                     }
 
-                    val orderRef = firestore.collection("orders").document()
-                    val order = Order(
-                        id = orderRef.id,
-                        userId = currentUserId,
-                        items = finalItems,
-                        totalPrice = totalPrice,
-                        shippingAddress = address,
-                        paymentMethod = paymentMethod,
-                        sellerIds = sellerIds.toList(),
-                        createdAt = System.currentTimeMillis()
-                    )
-                    transaction.set(orderRef, order)
+                    val now = System.currentTimeMillis()
+                    val itemsBySeller = verifiedItems.groupBy { it.ownerId.trim() }
+                    val ordersToCreate = itemsBySeller.map { (sellerId, shopItems) ->
+                        val shopSubtotal = shopItems.sumOf { it.price * it.quantity }
+                        val shopShipping = Constants.calculateShippingFee(shopSubtotal)
+                        val authoritativeTotal = shopSubtotal + shopShipping
+                        val orderRef = firestore.collection("orders").document()
+                        Order(
+                            id = orderRef.id,
+                            userId = currentUserId,
+                            items = shopItems,
+                            totalPrice = authoritativeTotal,
+                            shippingAddress = address,
+                            paymentMethod = paymentMethod,
+                            sellerIds = if (sellerId.isNotEmpty()) listOf(sellerId) else emptyList(),
+                            createdAt = now
+                        ) to orderRef
+                    }
+
+                    ordersToCreate.forEach { (order, orderRef) ->
+                        transaction.set(orderRef, order)
+                    }
 
                     if (!isBuyNow) {
                         val cartColl = firestore.collection("users").document(currentUserId).collection("cart")
-                        checkoutItems.forEach { transaction.delete(cartColl.document(it.bookId)) }
+                        distinctBookIds.forEach { bookId -> transaction.delete(cartColl.document(bookId)) }
                     }
-                    orderRef.id
+
+                    ordersToCreate.map { it.first }
                 }.await()
 
-                // THÔNG BÁO CHO SELLER VÀ BUYER
-                val firstItemName = checkoutItems.firstOrNull()?.title ?: "sản phẩm"
-                val moreItems = if (checkoutItems.size > 1) " và ${checkoutItems.size - 1} sản phẩm khác" else ""
+                createdOrders.forEach { createdOrder ->
+                    val firstItemName = createdOrder.items.firstOrNull()?.title ?: "sản phẩm"
+                    val moreItems = if (createdOrder.items.size > 1) " và ${createdOrder.items.size - 1} sản phẩm khác" else ""
 
-                notificationRepository.createNotification(
-                    Notification(
-                        userId = currentUserId,
-                        title = "🎉 Đặt hàng thành công",
-                        message = "Đơn hàng chứa '$firstItemName'$moreItems đã được tạo. Shop sẽ sớm xác nhận cho bạn nhé!",
-                        type = "ORDER",
-                        orderId = orderId
+                    notificationRepository.createNotification(
+                        Notification(
+                            userId = currentUserId,
+                            title = "🎉 Đặt hàng thành công",
+                            message = "Đơn hàng chứa '$firstItemName'$moreItems đã được tạo. Shop sẽ sớm xác nhận cho bạn nhé!",
+                            type = "ORDER",
+                            orderId = createdOrder.id
+                        )
                     )
-                )
 
-                val uniqueSellers = checkoutItems.map { it.ownerId }.distinct()
-                uniqueSellers.forEach { sellerId ->
+                    val sellerId = createdOrder.sellerIds.firstOrNull().orEmpty()
                     if (sellerId.isNotEmpty()) {
                         notificationRepository.createNotification(
                             Notification(
                                 userId = sellerId,
                                 title = "🆕 Có đơn hàng mới!",
                                 message = "Khách hàng vừa đặt '$firstItemName'$moreItems từ shop của bạn. Kiểm tra ngay!",
-                                type = "ORDER",
-                                orderId = orderId
+                                type = "SELLER_ORDER",
+                                orderId = createdOrder.id
                             )
                         )
                     }
                 }
 
-                onComplete(orderId)
+                _uiState.update { it.copy(isLoading = false) }
+                onComplete(createdOrders.joinToString(",") { it.id })
                 loadCartItems()
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message) }

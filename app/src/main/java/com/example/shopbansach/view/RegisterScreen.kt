@@ -40,8 +40,8 @@ fun RegisterScreen(
     LaunchedEffect(authState) {
         if (authState is AuthState.Success) {
             Toast.makeText(context, "Đăng ký thành công!", Toast.LENGTH_SHORT).show()
-            navController.navigate(Screen.Login.route) {
-                popUpTo(Screen.Register.route) { inclusive = true }
+            navController.navigate(Screen.Home.route) {
+                popUpTo(0) { inclusive = true }
             }
             viewModel.resetState()
         } else if (authState is AuthState.Error) {
@@ -51,8 +51,10 @@ fun RegisterScreen(
     }
 
     fun performRegister() {
-        val nameError = Validator.validateName(name)
-        val emailError = Validator.validateEmail(email)
+        val cleanName = name.trim()
+        val cleanEmail = email.trim()
+        val nameError = Validator.validateName(cleanName)
+        val emailError = Validator.validateEmail(cleanEmail)
         val passwordError = Validator.validatePassword(password)
 
         if (nameError != null) {
@@ -68,7 +70,7 @@ fun RegisterScreen(
             return
         }
 
-        viewModel.register(name, email, password)
+        viewModel.register(cleanName, cleanEmail, password)
     }
 
     Column(

@@ -54,6 +54,12 @@ fun ChatScreen(
         viewModel.startChatWithUser(sellerId, bookId)
     }
 
+    DisposableEffect(sellerId) {
+        onDispose {
+            viewModel.stopChatSession()
+        }
+    }
+
     // Tự động cuộn xuống tin nhắn mới nhất
     LaunchedEffect(uiState.messages.size) {
         if (uiState.messages.isNotEmpty()) {
@@ -64,6 +70,7 @@ fun ChatScreen(
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
             Toast.makeText(context, "Lỗi Chat: $it", Toast.LENGTH_LONG).show()
+            viewModel.clearErrorMessage()
         }
     }
 
@@ -131,7 +138,7 @@ fun ChatScreen(
                         },
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color.White
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
@@ -180,7 +187,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(uiState.messages) { message ->
+                        items(uiState.messages, key = { it.id }) { message ->
                             MessageBubble(
                                 message = message,
                                 isMine = message.senderId == currentUserId
@@ -195,7 +202,7 @@ fun ChatScreen(
 
 @Composable
 fun MessageBubble(message: ChatMessage, isMine: Boolean) {
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val sdf = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val time = sdf.format(Date(message.timestamp))
 
     Column(
@@ -214,7 +221,7 @@ fun MessageBubble(message: ChatMessage, isMine: Boolean) {
             Text(
                 text = message.message,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 15.sp
             )
         }

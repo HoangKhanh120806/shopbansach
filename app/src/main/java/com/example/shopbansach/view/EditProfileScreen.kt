@@ -32,6 +32,7 @@ import com.example.shopbansach.data.repository.AuthRepository
 import com.example.shopbansach.data.repository.CloudinaryRepository
 import com.example.shopbansach.ui.auth.AuthButton
 import com.example.shopbansach.ui.auth.AuthTextField
+import com.example.shopbansach.utils.Validator
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 
@@ -40,7 +41,7 @@ import kotlinx.coroutines.launch
 fun EditProfileScreen(navController: NavController) {
     val context = LocalContext.current
     val authRepository = remember { AuthRepository() }
-    val cloudinaryRepository = remember { CloudinaryRepository(context) }
+    val cloudinaryRepository = remember(context) { CloudinaryRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
     
     var user by remember { mutableStateOf<User?>(null) }
@@ -91,7 +92,7 @@ fun EditProfileScreen(navController: NavController) {
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else {
@@ -115,7 +116,6 @@ fun EditProfileScreen(navController: NavController) {
                         contentAlignment = Alignment.Center
                     ) {
                         if (selectedImageUri != null) {
-                            // Hiển thị ảnh vừa chọn từ máy
                             AsyncImage(
                                 model = selectedImageUri,
                                 contentDescription = null,
@@ -123,7 +123,6 @@ fun EditProfileScreen(navController: NavController) {
                                 contentScale = ContentScale.Crop
                             )
                         } else if (!avatarUrl.isNullOrEmpty()) {
-                            // Hiển thị ảnh từ Cloudinary
                             AsyncImage(
                                 model = avatarUrl,
                                 contentDescription = null,
@@ -151,7 +150,7 @@ fun EditProfileScreen(navController: NavController) {
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = "Edit Photo",
                             modifier = Modifier.size(20.dp),
-                            tint = Color.White
+                            tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
                 }
@@ -205,16 +204,30 @@ fun EditProfileScreen(navController: NavController) {
                     AuthButton(
                         text = "Lưu thay đổi",
                         onClick = {
-                            if (name.isEmpty()) {
-                                Toast.makeText(context, "Tên không được để trống", Toast.LENGTH_SHORT).show()
+                            val cleanName = name.trim()
+                            val nameError = Validator.validateName(cleanName)
+                            if (nameError != null) {
+                                Toast.makeText(context, nameError, Toast.LENGTH_SHORT).show()
                                 return@AuthButton
                             }
-                            
+
+                            val wantsPasswordChange = currentPassword.isNotEmpty() || newPassword.isNotEmpty()
+                            if (wantsPasswordChange) {
+                                if (currentPassword.isEmpty()) {
+                                    Toast.makeText(context, "Vui lòng nhập mật khẩu hiện tại", Toast.LENGTH_SHORT).show()
+                                    return@AuthButton
+                                }
+                                val passError = Validator.validatePassword(newPassword)
+                                if (passError != null) {
+                                    Toast.makeText(context, passError, Toast.LENGTH_SHORT).show()
+                                    return@AuthButton
+                                }
+                            }
+
                             isSaving = true
                             scope.launch {
                                 var finalAvatarUrl = avatarUrl
 
-                                // 1. Nếu có chọn ảnh mới, upload lên Cloudinary trước
                                 selectedImageUri?.let { uri ->
                                     val uploadResult = cloudinaryRepository.uploadAvatar(uri)
                                     if (uploadResult.isSuccess) {
@@ -226,27 +239,32 @@ fun EditProfileScreen(navController: NavController) {
                                     }
                                 }
 
-                                // 2. Cập nhật Firestore (tên và avatarUrl mới)
                                 val userUid = FirebaseAuth.getInstance().currentUser?.uid
-                                if (userUid != null) {
-                                    val updateResult = authRepository.updateUserProfile(userUid, name, finalAvatarUrl)
-                                    
-                                    // 3. Logic đổi mật khẩu nếu có nhập
-                                    if (currentPassword.isNotEmpty() && newPassword.isNotEmpty()) {
-                                        val passResult = authRepository.changePassword(currentPassword, newPassword)
-                                        if (passResult.isFailure) {
-                                            Toast.makeText(context, "Lỗi đổi mật khẩu: ${passResult.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
+                                if (userUid == null) {
+                                    Toast.makeText(context, "Phiên đăng nhập đã hết hạn", Toast.LENGTH_SHORT).show()
+                                    isSaving = false
+                                    return@launch
+                                }
 
-                                    if (updateResult.isSuccess) {
-                                        Toast.makeText(context, "Cập nhật hồ sơ thành công", Toast.LENGTH_SHORT).show()
-                                        navController.popBackStack()
-                                    } else {
-                                        Toast.makeText(context, "Lỗi cập nhật Firestore: ${updateResult.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                                val updateResult = authRepository.updateUserProfile(userUid, cleanName, finalAvatarUrl)
+                                if (updateResult.isFailure) {
+                                    Toast.makeText(context, "Lỗi cập nhật Firestore: ${updateResult.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                                    isSaving = false
+                                    return@launch
+                                }
+
+                                if (wantsPasswordChange) {
+                                    val passResult = authRepository.changePassword(currentPassword, newPassword)
+                                    if (passResult.isFailure) {
+                                        Toast.makeText(context, "Đã lưu hồ sơ nhưng đổi mật khẩu thất bại: ${passResult.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                                        isSaving = false
+                                        return@launch
                                     }
                                 }
+
+                                Toast.makeText(context, "Cập nhật hồ sơ thành công", Toast.LENGTH_SHORT).show()
                                 isSaving = false
+                                navController.popBackStack()
                             }
                         }
                     )

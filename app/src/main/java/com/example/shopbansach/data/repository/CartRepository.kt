@@ -2,7 +2,6 @@ package com.example.shopbansach.data.repository
 
 import com.example.shopbansach.data.model.CartItem
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
@@ -16,18 +15,34 @@ class CartRepository {
 
     suspend fun addToCart(cartItem: CartItem, forceSelected: Boolean = false): Result<Unit> {
         return try {
+            if (cartItem.bookId.isBlank() || cartItem.quantity <= 0) {
+                throw Exception("Số lượng sản phẩm không hợp lệ")
+            }
+            if (cartItem.stock <= 0) {
+                throw Exception("Sản phẩm đã hết hàng")
+            }
+            val currentUid = auth.currentUser?.uid ?: throw Exception("User not logged in")
+            if (cartItem.ownerId.isNotBlank() && cartItem.ownerId == currentUid) {
+                throw Exception("Bạn không thể thêm sách của chính mình vào giỏ hàng")
+            }
             val collection = getCartCollection() ?: throw Exception("User not logged in")
             val docRef = collection.document(cartItem.bookId)
-            
+
             firestore.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
                 if (snapshot.exists()) {
-                    transaction.update(docRef, "quantity", FieldValue.increment(cartItem.quantity.toLong()))
+                    val currentQty = (snapshot.getLong("quantity") ?: 0L).toInt()
+                    val newQty = (currentQty + cartItem.quantity).coerceAtMost(cartItem.stock)
+                    transaction.update(docRef, "quantity", newQty)
                     if (forceSelected) {
                         transaction.update(docRef, "isSelected", true)
                     }
                 } else {
-                    val itemToSet = if (forceSelected) cartItem.copy(isSelected = true) else cartItem
+                    val cappedQty = cartItem.quantity.coerceAtMost(cartItem.stock)
+                    val itemToSet = cartItem.copy(
+                        quantity = cappedQty,
+                        isSelected = if (forceSelected) true else cartItem.isSelected
+                    )
                     transaction.set(docRef, itemToSet)
                 }
             }.await()
@@ -76,11 +91,11 @@ class CartRepository {
         return try {
             val collection = getCartCollection() ?: throw Exception("User not logged in")
             val snapshot = collection.get().await()
-            val batch = firestore.batch()
-            for (doc in snapshot.documents) {
-                batch.update(doc.reference, "isSelected", isSelected)
+            snapshot.documents.chunked(450).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { doc -> batch.update(doc.reference, "isSelected", isSelected) }
+                batch.commit().await()
             }
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -96,49 +111,16 @@ class CartRepository {
             Result.failure(e)
         }
     }
-    
-    /**
-     * Xóa danh sách các sản phẩm khỏi giỏ hàng (Dùng sau khi thanh toán)
-     */
-    suspend fun removeItemsFromCart(bookIds: List<String>): Result<Unit> {
-        if (bookIds.isEmpty()) return Result.success(Unit)
-        return try {
-            val collection = getCartCollection() ?: throw Exception("User not logged in")
-            val batch = firestore.batch()
-            for (id in bookIds) {
-                batch.delete(collection.document(id))
-            }
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
 
     suspend fun clearCart(): Result<Unit> {
         return try {
             val collection = getCartCollection() ?: throw Exception("User not logged in")
             val snapshot = collection.get().await()
-            val batch = firestore.batch()
-            for (doc in snapshot.documents) {
-                batch.delete(doc.reference)
+            snapshot.documents.chunked(450).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
             }
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun clearSelectedItems(): Result<Unit> {
-        return try {
-            val collection = getCartCollection() ?: throw Exception("User not logged in")
-            val snapshot = collection.whereEqualTo("isSelected", true).get().await()
-            val batch = firestore.batch()
-            for (doc in snapshot.documents) {
-                batch.delete(doc.reference)
-            }
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

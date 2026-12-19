@@ -8,7 +8,9 @@ import com.cloudinary.android.callback.UploadCallback
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-class CloudinaryRepository(private val context: Context) {
+class CloudinaryRepository(context: Context) {
+
+    private val appContext: Context = context.applicationContext
 
     companion object {
         private const val CLOUD_NAME = "dl7tugwf8"
@@ -26,8 +28,8 @@ class CloudinaryRepository(private val context: Context) {
     init {
         try {
             val config = mapOf("cloud_name" to CLOUD_NAME)
-            MediaManager.init(context, config)
-        } catch (e: Exception) {
+            MediaManager.init(appContext, config)
+        } catch (e: IllegalStateException) {
             // MediaManager đã được khởi tạo trước đó, bỏ qua
         }
     }
@@ -67,7 +69,7 @@ class CloudinaryRepository(private val context: Context) {
         preset: String
     ): Result<String> = suspendCancellableCoroutine { continuation ->
 
-        MediaManager.get()
+        val requestId = MediaManager.get()
             .upload(uri)
             .unsigned(preset)
             .option("folder", folder)
@@ -77,9 +79,13 @@ class CloudinaryRepository(private val context: Context) {
                 override fun onProgress(requestId: String?, bytes: Long, totalBytes: Long) {}
 
                 override fun onSuccess(requestId: String?, resultData: Map<*, *>) {
-                    val url = resultData["secure_url"] as? String ?: ""
+                    val url = resultData["secure_url"] as? String
                     if (continuation.isActive) {
-                        continuation.resume(Result.success(url))
+                        if (!url.isNullOrBlank()) {
+                            continuation.resume(Result.success(url))
+                        } else {
+                            continuation.resume(Result.failure(Exception("Không nhận được URL ảnh từ Cloudinary")))
+                        }
                     }
                 }
 
@@ -91,8 +97,21 @@ class CloudinaryRepository(private val context: Context) {
                     }
                 }
 
-                override fun onReschedule(requestId: String?, error: ErrorInfo?) {}
+                override fun onReschedule(requestId: String?, error: ErrorInfo?) {
+                    if (continuation.isActive) {
+                        continuation.resume(
+                            Result.failure(Exception(error?.description ?: "Tải ảnh lên bị gián đoạn, vui lòng thử lại"))
+                        )
+                    }
+                }
             })
             .dispatch()
+
+        continuation.invokeOnCancellation {
+            try {
+                MediaManager.get().cancelRequest(requestId)
+            } catch (_: Exception) {
+            }
+        }
     }
 }

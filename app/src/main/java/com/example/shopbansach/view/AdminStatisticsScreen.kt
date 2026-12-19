@@ -1,15 +1,15 @@
 package com.example.shopbansach.view
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -24,9 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.viewmodel.AdminStatisticsViewModel
-import java.text.NumberFormat
-import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +43,11 @@ fun AdminStatisticsScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadStatistics() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
                 }
             )
         }
@@ -51,6 +55,14 @@ fun AdminStatisticsScreen(
         if (uiState.isLoading) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (uiState.errorMessage != null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(uiState.errorMessage ?: "Đã xảy ra lỗi", color = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(onClick = { viewModel.loadStatistics() }) { Text("Thử lại") }
+                }
             }
         } else {
             LazyColumn(
@@ -72,7 +84,7 @@ fun AdminStatisticsScreen(
                         StatCard(
                             modifier = Modifier.weight(1f),
                             title = "Doanh thu",
-                            value = formatCurrency(uiState.totalRevenue),
+                            value = CurrencyUtils.formatPrice(uiState.totalRevenue),
                             icon = Icons.Default.AttachMoney,
                             color = Color(0xFF4CAF50)
                         )
@@ -138,10 +150,10 @@ fun AdminStatisticsScreen(
 
                 // Top bán chạy
                 item {
-                    Text("Top 5 sách bán chạy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Top 10 sách bán chạy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
 
-                items(uiState.topSellingBooks) { (title, quantity) ->
+                itemsIndexed(uiState.topSellingBooks, key = { index, item -> "book_${index}_${item.first}" }) { _, (title, quantity) ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp)
@@ -169,7 +181,7 @@ fun AdminStatisticsScreen(
                         Text("Chưa có dữ liệu doanh thu shop", color = Color.Gray, modifier = Modifier.padding(vertical = 8.dp))
                     }
                 } else {
-                    items(uiState.revenueByShop) { (shopName, revenue) ->
+                    itemsIndexed(uiState.revenueByShop, key = { index, item -> "shop_${index}_${item.first}" }) { _, (shopName, revenue) ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -181,7 +193,7 @@ fun AdminStatisticsScreen(
                             ) {
                                 Text(shopName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                 Text(
-                                    formatCurrency(revenue),
+                                    CurrencyUtils.formatPrice(revenue),
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color(0xFF4CAF50)
                                 )
@@ -189,7 +201,7 @@ fun AdminStatisticsScreen(
                         }
                     }
                 }
-                
+
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
@@ -213,11 +225,6 @@ fun StatCard(modifier: Modifier, title: String, value: String, icon: ImageVector
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color)
         }
     }
-}
-
-fun formatCurrency(amount: Long): String {
-    val format = NumberFormat.getCurrencyInstance(Locale("vi", "VN"))
-    return format.format(amount)
 }
 
 fun getStatusColor(status: String): Color {

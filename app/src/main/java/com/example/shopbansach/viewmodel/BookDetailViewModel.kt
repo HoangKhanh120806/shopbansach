@@ -11,6 +11,7 @@ import com.example.shopbansach.data.repository.OrderRepository
 import com.example.shopbansach.data.repository.ReviewRepository
 import com.example.shopbansach.data.repository.WishlistRepository
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 data class BookDetailUiState(
     val book: Book? = null,
     val seller: User? = null,
+    val isOwner: Boolean = false,
     val relatedBooks: List<Book> = emptyList(),
     val reviews: List<Review> = emptyList(),
     val isLoading: Boolean = false,
@@ -41,9 +43,11 @@ class BookDetailViewModel(
     private val _uiState = MutableStateFlow(BookDetailUiState())
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
     private val auth = FirebaseAuth.getInstance()
+    private var detailJob: Job? = null
 
     fun getBookDetail(bookId: String) {
-        viewModelScope.launch {
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val book = repository.getBookById(bookId)
@@ -57,21 +61,23 @@ class BookDetailViewModel(
                     val reviews = reviewRepository.getReviewsForBook(bookId)
                     
                     val currentUserId = auth.currentUser?.uid
-                    val hasPurchased = if (currentUserId != null) {
+                    val isOwner = currentUserId != null && book.ownerId.isNotBlank() && book.ownerId == currentUserId
+                    val hasPurchased = if (currentUserId != null && !isOwner) {
                         orderRepository.hasUserPurchasedBook(currentUserId, bookId)
                     } else {
                         false
                     }
-                    val alreadyReviewed = if (currentUserId != null) {
+                    val alreadyReviewed = if (currentUserId != null && !isOwner) {
                         reviewRepository.hasUserReviewed(currentUserId, bookId)
                     } else {
                         false
                     }
                     
-                    val canReview = hasPurchased && !alreadyReviewed
+                    val canReview = !isOwner && hasPurchased && !alreadyReviewed
                     val reviewMessage = when {
                         currentUserId == null -> "Đăng nhập để đánh giá"
-                        !hasPurchased -> "Bạn chỉ có thể đánh giá sau khi đã mua sách này"
+                        isOwner -> "Bạn không thể đánh giá sách của chính mình"
+                        !hasPurchased -> "Bạn chỉ có thể đánh giá sau khi đã nhận sách thành công"
                         alreadyReviewed -> "Bạn đã đánh giá sản phẩm này rồi"
                         else -> null
                     }
@@ -85,6 +91,7 @@ class BookDetailViewModel(
                     _uiState.update { it.copy(
                         book = book, 
                         seller = seller,
+                        isOwner = isOwner,
                         relatedBooks = related,
                         reviews = reviews,
                         canReview = canReview,
@@ -106,8 +113,16 @@ class BookDetailViewModel(
             val result = wishlistRepository.toggleWishlist(bookId)
             if (result.isSuccess) {
                 _uiState.update { it.copy(isWishlisted = result.getOrDefault(false)) }
+            } else {
+                _uiState.update {
+                    it.copy(errorMessage = result.exceptionOrNull()?.message ?: "Không thể cập nhật yêu thích")
+                }
             }
         }
+    }
+
+    fun clearErrorMessage() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun submitReview(bookId: String, rating: Int, comment: String, onComplete: (Result<Unit>) -> Unit) {
@@ -115,7 +130,11 @@ class BookDetailViewModel(
             _uiState.update { it.copy(isReviewLoading = true) }
             try {
                 val user = authRepository.getCurrentUserData() ?: throw Exception("Bạn cần đăng nhập để đánh giá")
-                
+                val book = _uiState.value.book?.takeIf { it.id == bookId } ?: repository.getBookById(bookId)
+                if (book != null && book.ownerId.isNotBlank() && book.ownerId == user.id) {
+                    throw Exception("Bạn không thể tự đánh giá sách của chính mình")
+                }
+
                 val hasPurchased = orderRepository.hasUserPurchasedBook(user.id, bookId)
                 if (!hasPurchased) throw Exception("Bạn chỉ có thể đánh giá sau khi đã mua sách này")
                 
@@ -136,11 +155,11 @@ class BookDetailViewModel(
                     // Tuy nhiên getBookById với ID thường lấy bản copy mới nhất từ Server.
                     val updatedBook = repository.getBookById(bookId)
                     val newReviews = reviewRepository.getReviewsForBook(bookId)
-                    
+
                     _uiState.update { it.copy(
-                        book = updatedBook,
-                        reviews = newReviews, 
-                        canReview = false, // Vừa đánh giá xong thì không đánh giá tiếp được
+                        book = updatedBook ?: it.book,
+                        reviews = newReviews,
+                        canReview = false,
                         reviewMessage = "Bạn đã đánh giá sản phẩm này rồi",
                         isReviewLoading = false
                     ) }

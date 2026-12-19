@@ -6,11 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -42,6 +44,21 @@ fun AdminBookManageScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val totalItems = listState.layoutInfo.totalItemsCount
+            totalItems > 0 && lastVisible >= totalItems - 3
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore, uiState.isLastPage, uiState.searchQuery) {
+        if (shouldLoadMore && !uiState.isLastPage && uiState.searchQuery.isEmpty()) {
+            viewModel.loadMoreBooks()
+        }
+    }
 
     LaunchedEffect(uiState.errorMessage, uiState.actionSuccessMessage) {
         uiState.errorMessage?.let {
@@ -68,6 +85,11 @@ fun AdminBookManageScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.refreshBooks() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
                 }
             )
         }
@@ -90,28 +112,45 @@ fun AdminBookManageScreen(
             )
 
             Box(modifier = Modifier.weight(1f)) {
-                if (uiState.isLoading) {
+                if (uiState.isLoading || (uiState.isRefreshing && uiState.books.isEmpty())) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 } else if (uiState.filteredBooks.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (uiState.searchQuery.isEmpty()) "Hệ thống chưa có sách nào" 
+                            text = if (uiState.searchQuery.isEmpty()) "Hệ thống chưa có sách nào"
                                    else "Không tìm thấy kết quả phù hợp",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
                     LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(uiState.filteredBooks) { book ->
+                        items(uiState.filteredBooks, key = { it.id }) { book ->
                             AdminBookItem(
                                 book = book,
                                 onEdit = { navController.navigate(Screen.EditBook.createRoute(book.id)) },
                                 onDelete = { viewModel.deleteBook(book.id) },
                                 onClick = { navController.navigate(Screen.BookDetail.createRoute(book.id)) }
                             )
+                        }
+
+                        if (uiState.isLoadingMore) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                }
+                            }
+                        } else if (!uiState.isLastPage && uiState.searchQuery.isEmpty()) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { viewModel.loadMoreBooks() }) {
+                                        Text("Tải thêm sách")
+                                    }
+                                }
+                            }
                         }
                     }
                 }

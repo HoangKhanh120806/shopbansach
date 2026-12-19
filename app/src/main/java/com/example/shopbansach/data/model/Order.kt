@@ -22,7 +22,7 @@ data class Order(
     var paymentMethod: String = "cod",
 
     @get:PropertyName("status") @set:PropertyName("status")
-    var status: String = "Chờ xác nhận",
+    var status: String = Constants.OrderStatus.PENDING,
 
     @get:PropertyName("sellerIds") @set:PropertyName("sellerIds")
     var sellerIds: List<String> = emptyList(), // Danh sách các shop ID có trong đơn này

@@ -12,6 +12,7 @@ import com.example.shopbansach.data.repository.ChatRepository
 import com.example.shopbansach.data.repository.FirebaseBookRepository
 import com.example.shopbansach.data.repository.NotificationRepository
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +26,7 @@ data class ChatUiState(
     val isLoading: Boolean = false,
     val currentRoomId: String? = null,
     val otherUser: User? = null,
-    val selectedBook: Book? = null, // Sách người dùng đang quan tâm
+    val selectedBook: Book? = null,
     val errorMessage: String? = null
 )
 
@@ -37,13 +38,42 @@ class ChatViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
-    
+
     private val auth = FirebaseAuth.getInstance()
+    private var chatRoomsJob: Job? = null
+    private var messagesJob: Job? = null
+    private var startChatJob: Job? = null
+    private var lastAuthUid: String? = auth.currentUser?.uid
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        val newUid = firebaseAuth.currentUser?.uid
+        if (newUid != lastAuthUid) {
+            lastAuthUid = newUid
+            chatRoomsJob?.cancel()
+            messagesJob?.cancel()
+            startChatJob?.cancel()
+            _uiState.value = ChatUiState()
+        }
+    }
+
+    init {
+        auth.addAuthStateListener(authStateListener)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        auth.removeAuthStateListener(authStateListener)
+    }
 
     fun loadChatRooms() {
-        val userId = auth.currentUser?.uid ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        val userId = auth.currentUser?.uid
+        if (userId == null) {
+            _uiState.update { it.copy(chatRooms = emptyList(), isLoading = false, errorMessage = "Vui lòng đăng nhập") }
+            return
+        }
+        chatRoomsJob?.cancel()
+        chatRoomsJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.getChatRoomsFlow(userId)
                 .catch { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.message) } }
                 .collect { rooms ->
@@ -53,29 +83,53 @@ class ChatViewModel(
     }
 
     fun startChatWithUser(sellerId: String, bookId: String? = null) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        val currentUid = auth.currentUser?.uid
+        if (currentUid == null) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = "Vui lòng đăng nhập để trò chuyện") }
+            return
+        }
+        if (sellerId.isBlank()) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = "Không xác định được người nhận") }
+            return
+        }
+        if (sellerId == currentUid) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = "Bạn không thể tự nhắn tin cho chính mình") }
+            return
+        }
+
+        startChatJob?.cancel()
+        messagesJob?.cancel()
+        startChatJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    messages = emptyList(),
+                    currentRoomId = null,
+                    otherUser = null,
+                    selectedBook = null
+                )
+            }
             try {
-                // 1. Lấy thông tin người bán
                 val sellerData = authRepository.getUserById(sellerId)
-                
-                // 2. Nếu có bookId, lấy thông tin sách
-                val bookData = if (!bookId.isNullOrEmpty()) {
+                val bookData = if (!bookId.isNullOrBlank()) {
                     bookRepository.getBookById(bookId)
                 } else null
 
                 if (sellerData != null) {
                     _uiState.update { it.copy(otherUser = sellerData, selectedBook = bookData) }
-                    
-                    // 3. Lấy/Tạo phòng chat
+
                     val currentUserData = authRepository.getCurrentUserData()
                     if (currentUserData != null) {
-                        val roomId = repository.getOrCreateChatRoom(currentUserData, sellerData)
+                        val roomId = repository.getOrCreateChatRoom(currentUserData, sellerData, bookId)
                         _uiState.update { it.copy(currentRoomId = roomId) }
+                        markAsRead(roomId)
                         observeMessages(roomId)
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, errorMessage = "Không thể tải thông tin tài khoản hiện tại") }
                     }
                 } else {
-                    _uiState.update { it.copy(isLoading = false, errorMessage = "Không tìm thấy thông tin Shop") }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = "Không tìm thấy thông tin người dùng") }
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Lỗi: ${e.message}") }
@@ -84,16 +138,33 @@ class ChatViewModel(
     }
 
     private fun observeMessages(roomId: String) {
-        viewModelScope.launch {
+        messagesJob?.cancel()
+        messagesJob = viewModelScope.launch {
             repository.getMessagesFlow(roomId)
-                .catch { e -> 
-                    _uiState.update { it.copy(errorMessage = "Lỗi tải tin nhắn: ${e.message}", isLoading = false) } 
+                .catch { e ->
+                    _uiState.update { it.copy(errorMessage = "Lỗi tải tin nhắn: ${e.message}", isLoading = false) }
                 }
                 .collect { msgs ->
                     _uiState.update { it.copy(messages = msgs, isLoading = false) }
-                    // Khi có tin nhắn mới mà mình đang ở trong phòng, đánh dấu đã đọc
-                    markAsRead(roomId)
+                    val currentUid = auth.currentUser?.uid
+                    if (currentUid != null && msgs.any { it.receiverId == currentUid && !it.isRead }) {
+                        markAsRead(roomId)
+                    }
                 }
+        }
+    }
+
+    fun stopChatSession() {
+        startChatJob?.cancel()
+        messagesJob?.cancel()
+        _uiState.update {
+            it.copy(
+                messages = emptyList(),
+                currentRoomId = null,
+                otherUser = null,
+                selectedBook = null,
+                isLoading = false
+            )
         }
     }
 
@@ -109,28 +180,37 @@ class ChatViewModel(
         val roomId = state.currentRoomId ?: return
         val senderId = auth.currentUser?.uid ?: return
         val receiverId = state.otherUser?.id ?: return
-        
-        if (message.isBlank()) return
-        
+        val trimmedMessage = message.trim()
+
+        if (trimmedMessage.isEmpty()) return
+
         viewModelScope.launch {
             try {
-                val result = repository.sendMessage(roomId, senderId, receiverId, message)
+                val result = repository.sendMessage(roomId, senderId, receiverId, trimmedMessage)
                 if (result.isSuccess) {
                     val currentUser = authRepository.getCurrentUserData()
                     notificationRepository.createNotification(
                         Notification(
                             userId = receiverId,
                             title = "Tin nhắn mới từ ${currentUser?.name ?: "Người dùng"}",
-                            message = message,
+                            message = trimmedMessage,
                             type = "CHAT",
-                            senderId = senderId, // Truyền ID người gửi vào đây
+                            senderId = senderId,
                             orderId = ""
                         )
                     )
+                } else {
+                    _uiState.update {
+                        it.copy(errorMessage = result.exceptionOrNull()?.message ?: "Không thể gửi tin nhắn")
+                    }
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Không thể gửi tin nhắn") }
             }
         }
+    }
+
+    fun clearErrorMessage() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 }

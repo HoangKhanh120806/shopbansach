@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,7 +73,17 @@ fun BookDetailScreen(
     var showReviewDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(bookId) {
+        selectedQuantity = 1
         viewModel.getBookDetail(bookId)
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            if (uiState.book != null) {
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                viewModel.clearErrorMessage()
+            }
+        }
     }
 
     LaunchedEffect(cartUiState.actionState) {
@@ -121,9 +132,11 @@ fun BookDetailScreen(
             if (uiState.book != null) {
                 BottomActionSection(
                     book = uiState.book!!,
+                    isOwner = uiState.isOwner,
                     isAdding = cartUiState.actionState is CartActionState.Loading,
                     onAddToCart = { cartViewModel.addToCart(uiState.book!!) },
-                    onBuyNow = { showQuantitySheet = true }
+                    onBuyNow = { showQuantitySheet = true },
+                    onEditClick = { navController.navigate(Screen.EditBook.createRoute(uiState.book!!.id)) }
                 )
             }
         },
@@ -137,7 +150,13 @@ fun BookDetailScreen(
             }
             uiState.errorMessage != null -> {
                 Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    Text(uiState.errorMessage!!, color = MaterialTheme.colorScheme.error)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        Text(uiState.errorMessage!!, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { viewModel.getBookDetail(bookId) }) {
+                            Text("Thử lại")
+                        }
+                    }
                 }
             }
             uiState.book != null -> {
@@ -185,6 +204,7 @@ fun BookDetailScreen(
                         SellerInfoSection(
                             seller = uiState.seller, 
                             book = book,
+                            isOwner = uiState.isOwner,
                             onVisitShop = {
                                 uiState.seller?.let {
                                     navController.navigate(Screen.SellerShop.createRoute(it.id))
@@ -215,7 +235,7 @@ fun BookDetailScreen(
                                     }
                                 }
                             )
-                            StatItem(label = "Số trang", value = "${book.pages}", icon = Icons.Default.MenuBook) 
+                            StatItem(label = "Số trang", value = "${book.pages}", icon = Icons.AutoMirrored.Filled.MenuBook) 
                             StatItem(
                                 label = "Tồn kho", 
                                 value = if (book.stock > 0) "${book.stock}" else "Hết hàng", 
@@ -425,7 +445,7 @@ fun RatingSummary(reviews: List<Review>) {
             modifier = Modifier.weight(1f)
         ) {
             Text(
-                text = String.format("%.1f", avgRating),
+                text = String.format(Locale.US, "%.1f", avgRating),
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -475,7 +495,7 @@ fun RatingSummary(reviews: List<Review>) {
 
 @Composable
 fun ReviewItem(review: Review) {
-    val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+    val sdf = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -567,10 +587,12 @@ fun AddReviewDialog(
 
 @Composable
 fun BottomActionSection(
-    book: Book, 
-    isAdding: Boolean, 
-    onAddToCart: () -> Unit, 
-    onBuyNow: () -> Unit
+    book: Book,
+    isOwner: Boolean = false,
+    isAdding: Boolean,
+    onAddToCart: () -> Unit,
+    onBuyNow: () -> Unit,
+    onEditClick: () -> Unit = {}
 ) {
     val isOutOfStock = book.stock <= 0
     
@@ -594,30 +616,38 @@ fun BottomActionSection(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            
-            IconButton(
-                onClick = onAddToCart,
-                enabled = !isAdding && !isOutOfStock,
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                if (isAdding) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.AddShoppingCart, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+
+            if (isOwner) {
+                PrimaryButton(
+                    text = "CHỈNH SỬA SÁCH",
+                    onClick = onEditClick,
+                    modifier = Modifier.width(180.dp)
+                )
+            } else {
+                IconButton(
+                    onClick = onAddToCart,
+                    enabled = !isAdding && !isOutOfStock,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    if (isAdding) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.AddShoppingCart, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                PrimaryButton(
+                    text = if (isOutOfStock) "HẾT HÀNG" else "MUA NGAY",
+                    onClick = onBuyNow,
+                    modifier = Modifier.width(140.dp),
+                    enabled = !isOutOfStock
+                )
             }
-            
-            Spacer(modifier = Modifier.width(12.dp))
-            
-            PrimaryButton(
-                text = if (isOutOfStock) "HẾT HÀNG" else "MUA NGAY",
-                onClick = onBuyNow,
-                modifier = Modifier.width(140.dp),
-                enabled = !isOutOfStock
-            )
         }
     }
 }
@@ -671,7 +701,11 @@ fun QuantitySelectionContent(
         
         Spacer(modifier = Modifier.height(24.dp))
         
-        PrimaryButton(text = "XÁC NHẬN", onClick = onConfirm)
+        PrimaryButton(
+            text = if (book.stock <= 0) "HẾT HÀNG" else "XÁC NHẬN",
+            enabled = book.stock > 0 && quantity in 1..book.stock,
+            onClick = onConfirm
+        )
     }
 }
 
@@ -750,7 +784,8 @@ fun StatItem(
 @Composable
 fun SellerInfoSection(
     seller: User?, 
-    book: Book, 
+    book: Book,
+    isOwner: Boolean = false,
     onVisitShop: () -> Unit,
     onChatClick: () -> Unit
 ) {
@@ -795,20 +830,22 @@ fun SellerInfoSection(
             }
             
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onChatClick,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Chat, 
-                        contentDescription = "Chat", 
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                if (!isOwner) {
+                    IconButton(
+                        onClick = onChatClick,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = "Chat",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
                     onClick = onVisitShop,
                     modifier = Modifier.height(32.dp),

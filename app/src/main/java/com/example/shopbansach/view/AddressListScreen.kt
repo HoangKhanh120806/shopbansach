@@ -9,13 +9,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,9 +32,37 @@ fun AddressListScreen(
     viewModel: AddressViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    var addressToDelete by remember { mutableStateOf<Address?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAddresses()
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+            viewModel.resetState()
+        }
+    }
+
+    if (addressToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { addressToDelete = null },
+            title = { Text("Xóa địa chỉ") },
+            text = { Text("Bạn có chắc muốn xóa địa chỉ của \"${addressToDelete?.fullName}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    addressToDelete?.let { viewModel.deleteAddress(it.id) }
+                    addressToDelete = null
+                }) {
+                    Text("Xóa", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { addressToDelete = null }) { Text("Hủy") }
+            }
+        )
     }
 
     Scaffold(
@@ -55,7 +81,7 @@ fun AddressListScreen(
             ExtendedFloatingActionButton(
                 onClick = { navController.navigate(Screen.AddEditAddress.createRoute("new")) },
                 containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Default.Add, null) },
                 text = { Text("Thêm địa chỉ mới") }
             )
@@ -63,11 +89,11 @@ fun AddressListScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (uiState.isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else if (uiState.addresses.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.LocationOn, null, modifier = Modifier.size(80.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
                     Spacer(Modifier.height(16.dp))
@@ -84,8 +110,8 @@ fun AddressListScreen(
                     AddressItem(
                         address = address,
                         onEdit = { navController.navigate(Screen.AddEditAddress.createRoute(address.id)) },
-                        onDelete = { viewModel.deleteAddress(address.id) },
-                        onSetDefault = { 
+                        onDelete = { addressToDelete = address },
+                        onSetDefault = {
                             if (!address.isDefault) {
                                 viewModel.setDefaultAddress(address.id)
                             }

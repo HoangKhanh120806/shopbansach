@@ -30,8 +30,8 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.navigation.Screen
+import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.viewmodel.SellerShopViewModel
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,18 +69,30 @@ fun SellerShopScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (uiState.isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (uiState.seller == null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = uiState.errorMessage ?: "Không tìm thấy thông tin cửa hàng",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { viewModel.loadSellerShop(sellerId) }) { Text("Thử lại") }
+                }
             }
         } else {
             Column(modifier = Modifier.padding(padding)) {
-                // Header Shop với nút Chat
                 SellerHeaderSection(
-                    name = uiState.seller?.shopName ?: uiState.seller?.name ?: "Shop người bán",
+                    name = uiState.seller?.shopName?.ifBlank { null } ?: uiState.seller?.name ?: "Shop người bán",
                     avatarUrl = uiState.seller?.shopAvatarUrl,
                     memberSince = uiState.seller?.memberSince ?: "2024",
                     onChatClick = {
-                        navController.navigate(Screen.Chat.createRoute(sellerId))
+                        if (sellerId.isNotBlank()) {
+                            navController.navigate(Screen.Chat.createRoute(sellerId))
+                        }
                     }
                 )
 
@@ -93,16 +105,22 @@ fun SellerShopScreen(
                     style = MaterialTheme.typography.titleMedium
                 )
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(uiState.sellerBooks) { book ->
-                        BookGridItem(book) {
-                            navController.navigate(Screen.BookDetail.createRoute(book.id))
+                if (uiState.sellerBooks.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Shop chưa có sản phẩm nào", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(uiState.sellerBooks, key = { it.id }) { book ->
+                            BookGridItem(book) {
+                                navController.navigate(Screen.BookDetail.createRoute(book.id))
+                            }
                         }
                     }
                 }
@@ -224,7 +242,7 @@ fun BookGridItem(book: Book, onClick: () -> Unit) {
                 Spacer(modifier = Modifier.height(4.dp))
                 
                 Text(
-                    text = String.format(Locale.US, "%,dđ", book.price),
+                    text = CurrencyUtils.formatPrice(book.price),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp

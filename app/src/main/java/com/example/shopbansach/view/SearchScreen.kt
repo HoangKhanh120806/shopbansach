@@ -35,7 +35,6 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.navigation.Screen
-import com.example.shopbansach.ui.auth.AuthColors
 import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.viewmodel.SearchViewModel
 
@@ -55,7 +54,11 @@ fun SearchScreen(
                 currentRoute = Screen.Search.route,
                 onNavigate = { route ->
                     if (route != Screen.Search.route) {
-                        navController.navigate(route)
+                        navController.navigate(route) {
+                            popUpTo(Screen.Home.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 }
             )
@@ -128,16 +131,18 @@ fun SearchScreen(
                     CircularProgressIndicator()
                 }
             } else {
-                val displayList = if (uiState.searchQuery.isEmpty() && uiState.selectedCategory == "Tất cả") 
-                    uiState.suggestions 
-                else 
-                    uiState.filteredResults
+                val hasActiveFilter = uiState.searchQuery.isNotBlank() ||
+                    uiState.selectedCategory != "Tất cả" ||
+                    uiState.minPrice != null ||
+                    uiState.maxPrice != null ||
+                    uiState.minRating > 0
+                val displayList = if (!hasActiveFilter) uiState.suggestions else uiState.filteredResults
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (uiState.searchQuery.isEmpty() && uiState.selectedCategory == "Tất cả") {
+                    if (!hasActiveFilter) {
                         item {
                             Text(
                                 text = "Gợi ý cho bạn",
@@ -168,7 +173,7 @@ fun SearchScreen(
 
                         item {
                             CategoriesGrid(onCategoryClick = { category ->
-                                viewModel.searchByCategory(category)
+                                viewModel.updateCategory(category)
                                 focusManager.clearFocus()
                             })
                         }
@@ -261,7 +266,10 @@ fun FilterBottomSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = uiState.minPrice?.toString() ?: "",
-                    onValueChange = { onUpdatePrice(it.toLongOrNull(), uiState.maxPrice) },
+                    onValueChange = { input ->
+                        val digits = input.filter { ch -> ch.isDigit() }
+                        onUpdatePrice(digits.toLongOrNull(), uiState.maxPrice)
+                    },
                     modifier = Modifier.weight(1f),
                     placeholder = { Text("Tối thiểu") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -274,7 +282,10 @@ fun FilterBottomSheet(
                 Text(" - ", modifier = Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurface)
                 OutlinedTextField(
                     value = uiState.maxPrice?.toString() ?: "",
-                    onValueChange = { onUpdatePrice(uiState.minPrice, it.toLongOrNull()) },
+                    onValueChange = { input ->
+                        val digits = input.filter { ch -> ch.isDigit() }
+                        onUpdatePrice(uiState.minPrice, digits.toLongOrNull())
+                    },
                     modifier = Modifier.weight(1f),
                     placeholder = { Text("Tối đa") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -285,18 +296,26 @@ fun FilterBottomSheet(
                     )
                 )
             }
+            if (uiState.minPrice != null && uiState.maxPrice != null && uiState.minPrice > uiState.maxPrice) {
+                Text(
+                    text = "Giá tối thiểu đang lớn hơn giá tối đa",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
             // Rating
             Text("Đánh giá tối thiểu", fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                (0..5).forEach { star ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items((0..5).toList()) { star ->
                     FilterChip(
                         selected = uiState.minRating == star,
                         onClick = { onUpdateRating(star) },
-                        label = { 
+                        label = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (star == 0) "Tất cả" else "$star")
                                 if (star > 0) {

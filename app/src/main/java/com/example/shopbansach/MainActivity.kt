@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
     
     // Lưu thời điểm app bắt đầu chạy để tránh hiện thông báo cũ
     private val startTime = System.currentTimeMillis()
+    private var notificationDataState by mutableStateOf<Pair<String?, String?>>(null to null)
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -45,38 +46,27 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
 
         super.onCreate(savedInstanceState)
-        
+
         notificationHelper = NotificationHelper(this)
         checkNotificationPermission()
         setupNotificationListener()
 
+        notificationDataState = intent?.getStringExtra("NOTIFICATION_TYPE") to intent?.getStringExtra("DATA_ID")
+        val prefs = getSharedPreferences("shopbansach_prefs", MODE_PRIVATE)
+
         enableEdgeToEdge()
         setContent {
-            var isDarkTheme by remember { mutableStateOf(false) }
-            
-            // Sử dụng state để theo dõi thông báo mới từ Intent
-            var notificationData by remember { 
-                mutableStateOf(
-                    intent.getStringExtra("NOTIFICATION_TYPE") to intent.getStringExtra("DATA_ID")
-                ) 
-            }
+            var isDarkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
 
-            // Theo dõi khi Intent thay đổi (onNewIntent)
-            DisposableEffect(intent) {
-                val type = intent.getStringExtra("NOTIFICATION_TYPE")
-                val dataId = intent.getStringExtra("DATA_ID")
-                if (type != null) {
-                    notificationData = type to dataId
-                }
-                onDispose { }
-            }
-            
             ShopbansachTheme(darkTheme = isDarkTheme) {
                 AppNavigation(
                     isDarkTheme = isDarkTheme,
-                    onThemeChange = { isDarkTheme = it },
-                    startNotificationType = notificationData.first,
-                    startDataId = notificationData.second
+                    onThemeChange = { dark ->
+                        isDarkTheme = dark
+                        prefs.edit().putBoolean("dark_theme", dark).apply()
+                    },
+                    startNotificationType = notificationDataState.first,
+                    startDataId = notificationDataState.second
                 )
             }
         }
@@ -84,7 +74,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent) // Cập nhật intent mới cho Activity
+        setIntent(intent)
+        val type = intent.getStringExtra("NOTIFICATION_TYPE")
+        val dataId = intent.getStringExtra("DATA_ID")
+        if (type != null) {
+            notificationDataState = type to dataId
+        }
     }
 
     private fun checkNotificationPermission() {
@@ -124,7 +119,7 @@ class MainActivity : ComponentActivity() {
                                     
                                     val dataId = when (type) {
                                         "CHAT" -> dc.document.getString("senderId")
-                                        "ORDER" -> dc.document.getString("orderId")
+                                        "ORDER", "SELLER_ORDER" -> dc.document.getString("orderId")
                                         else -> null
                                     }
                                     

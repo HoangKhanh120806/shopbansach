@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 sealed class AuthState {
@@ -22,19 +23,21 @@ sealed class AuthState {
 
 class AuthViewModel : ViewModel() {
     private val repository = AuthRepository()
-    
+
     private val _authState = MutableStateFlow<AuthState>(AuthState.Idle)
-    val authState: StateFlow<AuthState> = _authState
+    val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
     fun register(name: String, email: String, password: String) {
-        if (name.isEmpty() || email.isEmpty() || password.isEmpty()) {
+        val cleanName = name.trim()
+        val cleanEmail = email.trim()
+        if (cleanName.isBlank() || cleanEmail.isBlank() || password.isBlank()) {
             _authState.value = AuthState.Error("Vui lòng nhập đầy đủ thông tin")
             return
         }
 
         viewModelScope.launch {
             _authState.value = AuthState.Loading
-            val result = repository.registerUser(name, email, password)
+            val result = repository.registerUser(cleanName, cleanEmail, password)
             if (result.isSuccess) {
                 _authState.value = AuthState.Success
             } else {
@@ -51,21 +54,28 @@ class AuthViewModel : ViewModel() {
     }
 
     fun login(email: String, password: String) {
-        if (email.isEmpty() || password.isEmpty()) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.isBlank()) {
             _authState.value = AuthState.Error("Vui lòng nhập Email và Mật khẩu")
             return
         }
 
         viewModelScope.launch {
             _authState.value = AuthState.Loading
-            val result = repository.loginUser(email, password)
+            val result = repository.loginUser(cleanEmail, password)
             if (result.isSuccess) {
-                // Sau khi đăng nhập Auth thành công, kiểm tra Role trong Firestore
-                val user = repository.getCurrentUserData()
-                if (user?.role == UserRole.ADMIN) {
-                    _authState.value = AuthState.AdminSuccess
-                } else {
-                    _authState.value = AuthState.Success
+                try {
+                    val user = repository.getCurrentUserData()
+                    if (user == null) {
+                        repository.logout()
+                        _authState.value = AuthState.Error("Không tìm thấy hồ sơ người dùng trong hệ thống")
+                    } else if (user.role == UserRole.ADMIN) {
+                        _authState.value = AuthState.AdminSuccess
+                    } else {
+                        _authState.value = AuthState.Success
+                    }
+                } catch (e: Exception) {
+                    _authState.value = AuthState.Error("Lỗi tải thông tin tài khoản: ${e.message}")
                 }
             } else {
                 _authState.value = AuthState.Error("Email hoặc mật khẩu không chính xác")
@@ -74,14 +84,15 @@ class AuthViewModel : ViewModel() {
     }
 
     fun forgotPassword(email: String) {
-        if (email.isEmpty()) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank()) {
             _authState.value = AuthState.Error("Vui lòng nhập email")
             return
         }
 
         viewModelScope.launch {
             _authState.value = AuthState.Loading
-            val result = repository.sendPasswordResetEmail(email)
+            val result = repository.sendPasswordResetEmail(cleanEmail)
             if (result.isSuccess) {
                 _authState.value = AuthState.PasswordResetSent
             } else {

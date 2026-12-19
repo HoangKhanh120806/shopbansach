@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shopbansach.data.model.Address
 import com.example.shopbansach.data.repository.AddressRepository
+import com.example.shopbansach.utils.Validator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +38,7 @@ class AddressViewModel(private val repository: AddressRepository = AddressReposi
 
     fun setDefaultAddress(addressId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val result = repository.setDefaultAddress(addressId)
             if (result.isSuccess) {
                 loadAddresses()
@@ -59,15 +60,20 @@ class AddressViewModel(private val repository: AddressRepository = AddressReposi
             _uiState.update { it.copy(errorMessage = "Vui lòng điền đầy đủ thông tin") }
             return
         }
+        val phoneError = Validator.validatePhone(phoneNumber)
+        if (phoneError != null) {
+            _uiState.update { it.copy(errorMessage = phoneError) }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val address = Address(
                 id = id ?: UUID.randomUUID().toString(),
-                fullName = fullName,
-                phoneNumber = phoneNumber,
-                addressDetail = addressDetail,
-                city = city,
+                fullName = fullName.trim(),
+                phoneNumber = phoneNumber.trim(),
+                addressDetail = addressDetail.trim(),
+                city = city.trim(),
                 isDefault = isDefault
             )
             val result = repository.saveAddress(address)
@@ -81,8 +87,13 @@ class AddressViewModel(private val repository: AddressRepository = AddressReposi
 
     fun deleteAddress(addressId: String) {
         viewModelScope.launch {
-            repository.deleteAddress(addressId)
-            loadAddresses()
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = repository.deleteAddress(addressId)
+            if (result.isSuccess) {
+                loadAddresses()
+            } else {
+                _uiState.update { it.copy(isLoading = false, errorMessage = result.exceptionOrNull()?.message ?: "Không thể xóa địa chỉ") }
+            }
         }
     }
     

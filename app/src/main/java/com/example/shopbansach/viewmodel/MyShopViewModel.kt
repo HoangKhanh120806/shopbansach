@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shopbansach.data.model.Book
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.data.model.User
 import com.example.shopbansach.data.repository.AuthRepository
@@ -57,8 +58,12 @@ class MyShopViewModel(
 
     private fun loadUserData() {
         viewModelScope.launch {
-            val user = authRepository.getCurrentUserData()
-            _uiState.update { it.copy(currentUser = user) }
+            try {
+                val user = authRepository.getCurrentUserData()
+                _uiState.update { it.copy(currentUser = user) }
+            } catch (e: Exception) {
+                Log.e("MyShopVM", "Load user error: ${e.message}")
+            }
         }
     }
 
@@ -72,25 +77,19 @@ class MyShopViewModel(
 
                 val allPossibleOrders = mutableListOf<Order>()
                 try {
-                    val ordersBySeller = orderRepository.getOrdersBySeller(userId)
-                    allPossibleOrders.addAll(ordersBySeller)
-                } catch (e: Exception) { }
+                    allPossibleOrders.addAll(orderRepository.getOrdersBySeller(userId))
+                } catch (e: Exception) {
+                    Log.e("MyShopVM", "Source A error: ${e.message}")
+                }
 
                 try {
                     val userOrders = orderRepository.getOrdersByUser(userId)
                     allPossibleOrders.addAll(userOrders)
-                    Log.d("MyShopVM", "Source B (UserOrders): Found ${userOrders.size} orders")
-                } catch (e: Exception) { }
-
-                // Nguồn C: Thử lấy tất cả đơn hàng (Nếu là Admin hoặc Rules cho phép)
-                try {
-                    val globalOrders = orderRepository.getAllOrders()
-                    allPossibleOrders.addAll(globalOrders)
-                    Log.d("MyShopVM", "Source C (AllOrders): Found ${globalOrders.size} orders")
-                } catch (e: Exception) { }
+                } catch (e: Exception) {
+                    Log.e("MyShopVM", "Source B error: ${e.message}")
+                }
 
                 val distinctOrders = allPossibleOrders.distinctBy { it.id }
-                Log.d("MyShopVM", "Total unique orders to process: ${distinctOrders.size}")
 
                 var totalRev = 0L
                 var deliveredRev = 0L
@@ -108,14 +107,13 @@ class MyShopViewModel(
                     set(Calendar.MILLISECOND, 0)
                 }.timeInMillis
 
-                // 3. Tính toán doanh thu
+                // 3. Tính toán doanh thu (loại bỏ hoàn toàn đơn đã hủy)
                 distinctOrders.forEach { order ->
                     val status = order.status.trim().lowercase()
-                    if (status != "đã hủy") {
+                    if (!Constants.isCancelledStatus(status)) {
                         var orderContribution = 0L
 
                         order.items.forEach { item ->
-                            // KIỂM TRA: Nếu ownerId khớp HOẶC bookId nằm trong danh sách sách của mình
                             val isMyItem = item.ownerId == userId || myBookIds.contains(item.bookId)
 
                             if (isMyItem) {
@@ -134,9 +132,9 @@ class MyShopViewModel(
 
                         if (orderContribution > 0) {
                             totalRev += orderContribution
-                            when (status) {
-                                "đã giao", "thành công" -> deliveredRev += orderContribution
-                                "chờ xác nhận" -> {
+                            when {
+                                Constants.isCompletedStatus(status) -> deliveredRev += orderContribution
+                                status == Constants.OrderStatus.PENDING.lowercase() -> {
                                     pendingRev += orderContribution
                                     newOrdersCount++
                                 }
@@ -145,8 +143,6 @@ class MyShopViewModel(
                         }
                     }
                 }
-
-                Log.d("MyShopVM", "Calculation Result: TotalRev=$totalRev, Sold=$totalSoldCount")
 
                 _uiState.update { it.copy(
                     myBooks = myBooks,
@@ -169,9 +165,14 @@ class MyShopViewModel(
 
     fun updateShopName(newName: String) {
         val userId = auth.currentUser?.uid ?: return
+        val trimmedName = newName.trim()
+        if (trimmedName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Tên shop không được để trống") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isUpdating = true, errorMessage = null) }
-            val result = authRepository.updateShopName(userId, newName)
+            val result = authRepository.updateShopName(userId, trimmedName)
             if (result.isSuccess) {
                 loadUserData()
             } else {
@@ -188,7 +189,7 @@ class MyShopViewModel(
             val uploadResult = cloudinaryRepository.uploadShopAvatar(imageUri)
             if (uploadResult.isSuccess) {
                 val avatarUrl = uploadResult.getOrNull()
-                if (avatarUrl != null && authRepository.updateShopAvatarUrl(userId, avatarUrl).isSuccess) {
+                if (!avatarUrl.isNullOrBlank() && authRepository.updateShopAvatarUrl(userId, avatarUrl).isSuccess) {
                     loadUserData()
                 } else {
                     _uiState.update { it.copy(errorMessage = "Cập nhật ảnh vào database thất bại") }
@@ -202,8 +203,13 @@ class MyShopViewModel(
 
     fun deleteBook(bookId: String) {
         viewModelScope.launch {
-            if (bookRepository.deleteBook(bookId).isSuccess) {
+            val result = bookRepository.deleteBook(bookId)
+            if (result.isSuccess) {
                 loadMyShopData()
+            } else {
+                _uiState.update {
+                    it.copy(errorMessage = result.exceptionOrNull()?.message ?: "Xóa sách thất bại")
+                }
             }
         }
     }

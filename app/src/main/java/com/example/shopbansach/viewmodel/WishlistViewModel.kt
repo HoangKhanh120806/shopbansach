@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.data.repository.FirebaseBookRepository
 import com.example.shopbansach.data.repository.WishlistRepository
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +25,35 @@ class WishlistViewModel(
 
     private val _uiState = MutableStateFlow(WishlistUiState())
     val uiState: StateFlow<WishlistUiState> = _uiState.asStateFlow()
+    private val auth = FirebaseAuth.getInstance()
+    private var lastUid: String? = auth.currentUser?.uid
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        val newUid = firebaseAuth.currentUser?.uid
+        if (newUid != lastUid) {
+            lastUid = newUid
+            if (newUid == null) {
+                _uiState.value = WishlistUiState()
+            } else {
+                loadWishlist()
+            }
+        }
+    }
+
+    init {
+        auth.addAuthStateListener(authStateListener)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        auth.removeAuthStateListener(authStateListener)
+    }
 
     fun loadWishlist() {
+        if (auth.currentUser == null) {
+            _uiState.value = WishlistUiState()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
@@ -34,9 +62,10 @@ class WishlistViewModel(
                     _uiState.update { it.copy(wishlistedBooks = emptyList(), isLoading = false) }
                     return@launch
                 }
-                
-                val books = bookRepository.getBooksByIds(bookIds)
-                _uiState.update { it.copy(wishlistedBooks = books, isLoading = false) }
+
+                val booksMap = bookRepository.getBooksByIds(bookIds).associateBy { it.id }
+                val orderedBooks = bookIds.mapNotNull { booksMap[it] }
+                _uiState.update { it.copy(wishlistedBooks = orderedBooks, isLoading = false) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message) }
             }
@@ -47,11 +76,18 @@ class WishlistViewModel(
         viewModelScope.launch {
             val result = wishlistRepository.toggleWishlist(bookId)
             if (result.isSuccess && !result.getOrDefault(true)) {
-                // Nếu xóa thành công (kết quả là false), cập nhật list tại chỗ
                 _uiState.update { state ->
                     state.copy(wishlistedBooks = state.wishlistedBooks.filter { it.id != bookId })
                 }
+            } else if (result.isFailure) {
+                _uiState.update {
+                    it.copy(errorMessage = result.exceptionOrNull()?.message ?: "Không thể xóa khỏi yêu thích")
+                }
             }
         }
+    }
+
+    fun clearErrorMessage() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 }

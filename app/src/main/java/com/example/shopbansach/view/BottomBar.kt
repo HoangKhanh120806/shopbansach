@@ -28,7 +28,7 @@ fun BottomBar(
             selected = currentRoute == Screen.Home.route,
             onClick = { onNavigate(Screen.Home.route) },
             icon = { Icon(Icons.Default.Home, contentDescription = "Trang chủ") },
-            label = { Text("Trang chủ") },
+            label = { Text("Trang chủ", maxLines = 1, softWrap = false) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -42,7 +42,7 @@ fun BottomBar(
             selected = currentRoute == Screen.Search.route,
             onClick = { onNavigate(Screen.Search.route) },
             icon = { Icon(Icons.Default.Search, contentDescription = "Tìm kiếm") },
-            label = { Text("Tìm kiếm") },
+            label = { Text("Tìm kiếm", maxLines = 1, softWrap = false) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -56,7 +56,7 @@ fun BottomBar(
             selected = currentRoute == Screen.Wishlist.route,
             onClick = { onNavigate(Screen.Wishlist.route) },
             icon = { Icon(Icons.Default.Favorite, contentDescription = "Yêu thích") },
-            label = { Text("Yêu thích") },
+            label = { Text("Yêu thích", maxLines = 1, softWrap = false) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -70,7 +70,7 @@ fun BottomBar(
             selected = currentRoute == Screen.Cart.route,
             onClick = { onNavigate(Screen.Cart.route) },
             icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Giỏ hàng") },
-            label = { Text("Giỏ hàng") },
+            label = { Text("Giỏ hàng", maxLines = 1, softWrap = false) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -84,7 +84,7 @@ fun BottomBar(
             selected = currentRoute == Screen.Profile.route,
             onClick = { onNavigate(Screen.Profile.route) },
             icon = { Icon(Icons.Default.Person, contentDescription = "Hồ sơ") },
-            label = { Text("Hồ sơ") },
+            label = { Text("Hồ sơ", maxLines = 1, softWrap = false) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,

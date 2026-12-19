@@ -16,6 +16,11 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Giữ nguyên các model dữ liệu Firestore & enum để tránh lỗi serialization khi bật R8/ProGuard
+-keep class com.example.shopbansach.data.model.** { *; }
+-keepclassmembers class com.example.shopbansach.data.model.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Cloudinary SDK
+-keep class com.cloudinary.** { *; }
+-dontwarn com.cloudinary.**

@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.utils.CurrencyUtils
+import com.example.shopbansach.utils.OrderStatusDialog
 import com.example.shopbansach.viewmodel.AdminOrderViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -37,7 +38,6 @@ fun AdminOrderManageScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Sửa lỗi Unresolved reference bằng cách dùng đúng tên biến actionSuccessMessage
     LaunchedEffect(uiState.errorMessage, uiState.actionSuccessMessage) {
         uiState.errorMessage?.let {
             Toast.makeText(context, "Lỗi: $it", Toast.LENGTH_LONG).show()
@@ -57,6 +57,11 @@ fun AdminOrderManageScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadOrders() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
                 }
             )
         },
@@ -67,7 +72,7 @@ fun AdminOrderManageScreen(
                 value = uiState.searchQuery,
                 onValueChange = { viewModel.onSearchQueryChange(it) },
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                placeholder = { Text("Tìm theo mã đơn hoặc trạng thái...") },
+                placeholder = { Text("Tìm theo mã đơn, trạng thái, khách hàng...") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 shape = RoundedCornerShape(12.dp),
                 singleLine = true
@@ -77,19 +82,24 @@ fun AdminOrderManageScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+            } else if (uiState.filteredOrders.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (uiState.searchQuery.isBlank()) "Hệ thống chưa có đơn hàng nào" else "Không tìm thấy đơn hàng phù hợp",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Sử dụng filteredOrders để hỗ trợ tìm kiếm
                     items(uiState.filteredOrders, key = { it.id }) { order ->
                         AdminOrderItemCard(
                             order = order,
-                            // Gọi đúng hàm updateOrderStatus từ ViewModel
-                            onStatusChange = { newStatus -> 
-                                viewModel.updateOrderStatus(order.id, newStatus) 
+                            onStatusChange = { newStatus ->
+                                viewModel.updateOrderStatus(order.id, newStatus)
                             }
                         )
                     }
@@ -105,7 +115,7 @@ fun AdminOrderItemCard(
     onStatusChange: (String) -> Unit
 ) {
     var showStatusDialog by remember { mutableStateOf(false) }
-    val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -123,7 +133,7 @@ fun AdminOrderItemCard(
                     Text(text = "Đơn: #${order.id.takeLast(6).uppercase()}", fontWeight = FontWeight.Bold)
                     Text(text = dateFormat.format(Date(order.createdAt)), fontSize = 12.sp, color = Color.Gray)
                 }
-                
+
                 AssistChip(
                     onClick = { showStatusDialog = true },
                     label = { Text(order.status) },
@@ -138,7 +148,7 @@ fun AdminOrderItemCard(
             Text(text = "Địa chỉ: ${order.shippingAddress.addressDetail}, ${order.shippingAddress.city}", fontSize = 13.sp, color = Color.Gray)
 
             Spacer(modifier = Modifier.height(8.dp))
-            
+
             Text(text = "Sản phẩm:", fontSize = 14.sp, fontWeight = FontWeight.Bold)
             order.items.forEach { item ->
                 Text(text = "• ${item.quantity}x ${item.title}", fontSize = 13.sp)
@@ -158,35 +168,10 @@ fun AdminOrderItemCard(
     }
 
     if (showStatusDialog) {
-        AlertDialog(
-            onDismissRequest = { showStatusDialog = false },
-            title = { Text("Cập nhật trạng thái") },
-            text = {
-                Column {
-                    val statuses = listOf(
-                        Constants.OrderStatus.PENDING,
-                        Constants.OrderStatus.SHIPPING,
-                        Constants.OrderStatus.COMPLETED,
-                        Constants.OrderStatus.CANCELLED
-                    )
-                    statuses.forEach { status ->
-                        TextButton(
-                            onClick = {
-                                onStatusChange(status)
-                                showStatusDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(status)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showStatusDialog = false }) {
-                    Text("Đóng")
-                }
-            }
+        OrderStatusDialog(
+            currentStatus = order.status,
+            onDismiss = { showStatusDialog = false },
+            onSelectStatus = onStatusChange
         )
     }
 }

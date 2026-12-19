@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,18 +52,24 @@ fun HomeScreen(
     val notificationUiState by notificationViewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
 
-    // Sử dụng disposable effect hoặc lifecycle để phát hiện khi quay lại trang
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    var hasSkippedInitialResume by remember { mutableStateOf(false) }
+    var previousPage by rememberSaveable { mutableIntStateOf(uiState.currentPage) }
 
     LaunchedEffect(lifecycleState) {
         if (lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED) {
-            viewModel.refreshData()
+            if (hasSkippedInitialResume) {
+                viewModel.refreshData()
+            } else {
+                hasSkippedInitialResume = true
+            }
         }
     }
 
     LaunchedEffect(uiState.currentPage) {
-        if (uiState.currentPage > 1 || uiState.newArrivals.isNotEmpty()) {
+        if (uiState.currentPage != previousPage) {
+            previousPage = uiState.currentPage
             listState.animateScrollToItem(2)
         }
     }
@@ -73,7 +80,11 @@ fun HomeScreen(
                 currentRoute = Screen.Home.route,
                 onNavigate = { route ->
                     if (route != Screen.Home.route) {
-                        navController.navigate(route)
+                        navController.navigate(route) {
+                            popUpTo(Screen.Home.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 }
             )
@@ -102,10 +113,27 @@ fun HomeScreen(
                 item { StorySlideSection(uiState.featuredBooks.take(5), navController) }
                 item { NewArrivalsHeader() }
                 
-                if (uiState.isNewArrivalsLoading && uiState.newArrivals.isEmpty()) {
+                if (uiState.errorMessage != null && uiState.newArrivals.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(uiState.errorMessage ?: "Đã xảy ra lỗi", color = MaterialTheme.colorScheme.error)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { viewModel.refreshData() }) { Text("Thử lại") }
+                        }
+                    }
+                } else if (uiState.isNewArrivalsLoading && uiState.newArrivals.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                        }
+                    }
+                } else if (uiState.newArrivals.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text("Hiện chưa có sách nào", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {
@@ -196,9 +224,9 @@ fun HomeHeader(
                     .clickable { navController.navigate(Screen.Profile.route) },
                 contentAlignment = Alignment.Center
             ) {
-                if (currentUser?.avatarUrl != null) {
+                if (!currentUser?.avatarUrl.isNullOrEmpty()) {
                     AsyncImage(
-                        model = currentUser.avatarUrl,
+                        model = currentUser?.avatarUrl,
                         contentDescription = "Profile",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
@@ -423,32 +451,32 @@ fun NewArrivalItem(book: Book, navController: NavController) {
                 
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(
-                        Icons.Default.Storefront, 
-                        null, 
-                        tint = Color.Black.copy(alpha = 0.7f), 
+                        Icons.Default.Storefront,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = book.shopName.ifEmpty { "Người bán" }, 
-                        fontSize = 14.sp, 
-                        color = Color.Black.copy(alpha = 0.9f),
+                        text = book.shopName.ifEmpty { "Người bán" },
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Medium
                     )
                 }
-                
+
                 Text(
-                    text = book.author, 
-                    fontSize = 13.sp, 
-                    color = Color.Gray,
+                    text = book.author,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = CurrencyUtils.formatPrice(book.price), 
-                    fontWeight = FontWeight.ExtraBold, 
-                    color = Color.Black, 
+                    text = CurrencyUtils.formatPrice(book.price),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 16.sp
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {

@@ -1,5 +1,6 @@
 package com.example.shopbansach.view
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,18 +8,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,11 +29,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.example.shopbansach.data.model.Book
+import com.example.shopbansach.data.repository.CloudinaryRepository
 import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.viewmodel.MyShopViewModel
 import com.example.shopbansach.viewmodel.factory.MyShopViewModelFactory
-import com.example.shopbansach.data.repository.CloudinaryRepository
-import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,10 +41,18 @@ fun RevenueDetailScreen(
     navController: NavController
 ) {
     val context = LocalContext.current
+    val cloudinaryRepository = remember(context) { CloudinaryRepository(context.applicationContext) }
     val viewModel: MyShopViewModel = viewModel(
-        factory = MyShopViewModelFactory(CloudinaryRepository(context))
+        factory = MyShopViewModelFactory(cloudinaryRepository)
     )
     val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.clearErrorMessage()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -58,44 +68,51 @@ fun RevenueDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp)
-        ) {
-            item {
-                RevenueOverviewCard(
-                    total = uiState.totalRevenue,
-                    delivered = uiState.deliveredRevenue,
-                    pending = uiState.pendingRevenue
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    "Doanh thu theo sản phẩm",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
+        if (uiState.isLoading) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
-
-            val booksWithRevenue = uiState.myBooks
-                .map { book -> 
-                    val revenue = uiState.bookRevenues[book.id] ?: 0L
-                    val soldCount = uiState.bookSoldCounts[book.id] ?: 0
-                    Triple(book, revenue, soldCount)
-                }
-                .filter { it.second > 0 }
-                .sortedByDescending { it.second }
-
-            if (booksWithRevenue.isEmpty()) {
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp)
+            ) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        Text("Chưa có dữ liệu doanh thu", color = Color.Gray)
-                    }
+                    RevenueOverviewCard(
+                        total = uiState.totalRevenue,
+                        delivered = uiState.deliveredRevenue,
+                        pending = uiState.pendingRevenue
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Text(
+                        "Doanh thu theo sản phẩm",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
                 }
-            } else {
-                items(booksWithRevenue) { (book, revenue, soldCount) ->
-                    BookRevenueItem(book, revenue, soldCount)
-                    Spacer(modifier = Modifier.height(12.dp))
+
+                val myBooksById = uiState.myBooks.associateBy { it.id }
+                val booksWithRevenue = uiState.bookRevenues.entries
+                    .filter { it.value > 0 }
+                    .map { (bookId, revenue) ->
+                        val book = myBooksById[bookId] ?: Book(id = bookId, title = "Sách đã xóa")
+                        val soldCount = uiState.bookSoldCounts[bookId] ?: 0
+                        Triple(book, revenue, soldCount)
+                    }
+                    .sortedByDescending { it.second }
+
+                if (booksWithRevenue.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                            Text("Chưa có dữ liệu doanh thu", color = Color.Gray)
+                        }
+                    }
+                } else {
+                    items(booksWithRevenue, key = { it.first.id }) { (book, revenue, soldCount) ->
+                        BookRevenueItem(book, revenue, soldCount)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
         }

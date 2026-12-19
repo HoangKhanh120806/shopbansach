@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.shopbansach.data.model.Book
 import com.example.shopbansach.data.repository.FirebaseBookRepository
 import com.google.firebase.firestore.DocumentSnapshot
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,24 +32,29 @@ class AdminBookViewModel(private val repository: FirebaseBookRepository = Fireba
 
     private var lastDocument: DocumentSnapshot? = null
     private val PAGE_SIZE = 12L
+    private var loadJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
         refreshBooks()
     }
 
     fun refreshBooks() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, errorMessage = null, isLastPage = false) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true, isLoadingMore = false, errorMessage = null, isLastPage = false) }
             lastDocument = null
             try {
                 val page = repository.getAllBooksPaged(PAGE_SIZE, null)
                 lastDocument = page.lastDocument
-                _uiState.update { it.copy(
-                    books = page.books, 
-                    filteredBooks = filterList(page.books, it.searchQuery),
-                    isRefreshing = false,
-                    isLastPage = page.isLastPage
-                ) }
+                _uiState.update { state ->
+                    state.copy(
+                        books = page.books,
+                        filteredBooks = filterList(page.books, state.searchQuery),
+                        isRefreshing = false,
+                        isLastPage = page.isLastPage
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isRefreshing = false, errorMessage = "Lỗi tải sách: ${e.message}") }
             }
@@ -56,22 +63,23 @@ class AdminBookViewModel(private val repository: FirebaseBookRepository = Fireba
 
     fun loadMoreBooks() {
         val currentState = _uiState.value
-        // Không tải thêm nếu đang tải, đã hết trang hoặc đang trong chế độ tìm kiếm
-        if (currentState.isLoadingMore || currentState.isLastPage || currentState.searchQuery.isNotEmpty()) return
+        if (currentState.isRefreshing || currentState.isLoadingMore || currentState.isLastPage || currentState.searchQuery.isNotEmpty()) return
 
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true) }
             try {
                 val page = repository.getAllBooksPaged(PAGE_SIZE, lastDocument)
                 lastDocument = page.lastDocument
-                
-                val newBooksList = currentState.books + page.books
-                _uiState.update { it.copy(
-                    books = newBooksList,
-                    filteredBooks = filterList(newBooksList, it.searchQuery),
-                    isLoadingMore = false,
-                    isLastPage = page.isLastPage
-                ) }
+
+                _uiState.update { state ->
+                    val newBooksList = (state.books + page.books).distinctBy { it.id }
+                    state.copy(
+                        books = newBooksList,
+                        filteredBooks = filterList(newBooksList, state.searchQuery),
+                        isLoadingMore = false,
+                        isLastPage = page.isLastPage
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoadingMore = false, errorMessage = "Không thể tải thêm: ${e.message}") }
             }
@@ -79,11 +87,30 @@ class AdminBookViewModel(private val repository: FirebaseBookRepository = Fireba
     }
 
     fun onSearchQueryChange(query: String) {
-        _uiState.update { 
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        _uiState.update {
             it.copy(
                 searchQuery = query,
-                filteredBooks = filterList(it.books, query)
-            ) 
+                filteredBooks = filterList(it.books, trimmed)
+            )
+        }
+        if (trimmed.isEmpty()) return
+
+        searchJob = viewModelScope.launch {
+            delay(350L)
+            try {
+                val remoteResults = repository.searchBooks(trimmed)
+                _uiState.update { state ->
+                    if (state.searchQuery.trim() != trimmed) {
+                        state
+                    } else {
+                        val merged = (remoteResults + filterList(state.books, trimmed)).distinctBy { it.id }
+                        state.copy(filteredBooks = merged)
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 

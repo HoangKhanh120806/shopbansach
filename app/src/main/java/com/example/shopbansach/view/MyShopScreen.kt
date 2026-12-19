@@ -1,6 +1,7 @@
 package com.example.shopbansach.view
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -47,8 +48,9 @@ fun MyShopScreen(
     navController: NavController
 ) {
     val context = LocalContext.current
+    val cloudinaryRepository = remember(context) { CloudinaryRepository(context.applicationContext) }
     val viewModel: MyShopViewModel = viewModel(
-        factory = MyShopViewModelFactory(CloudinaryRepository(context))
+        factory = MyShopViewModelFactory(cloudinaryRepository)
     )
 
     val uiState by viewModel.uiState.collectAsState()
@@ -66,8 +68,11 @@ fun MyShopScreen(
         newShopName = uiState.currentUser?.shopName ?: uiState.currentUser?.name ?: "Shop của tôi"
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.loadData()
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.clearErrorMessage()
+        }
     }
 
     if (showEditShopNameDialog) {
@@ -84,10 +89,13 @@ fun MyShopScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.updateShopName(newShopName)
-                    showEditShopNameDialog = false
-                }) { Text("Lưu thay đổi") }
+                Button(
+                    onClick = {
+                        viewModel.updateShopName(newShopName)
+                        showEditShopNameDialog = false
+                    },
+                    enabled = newShopName.isNotBlank()
+                ) { Text("Lưu thay đổi") }
             },
             dismissButton = {
                 TextButton(onClick = { showEditShopNameDialog = false }) { Text("Hủy") }
@@ -157,7 +165,10 @@ fun MyShopScreen(
                     ShopHeaderSection(
                         shopName = uiState.currentUser?.shopName ?: uiState.currentUser?.name ?: "Shop của tôi",
                         shopAvatarUrl = uiState.currentUser?.shopAvatarUrl,
-                        onEditClick = { showEditShopNameDialog = true },
+                        onEditClick = {
+                            newShopName = uiState.currentUser?.shopName ?: uiState.currentUser?.name ?: "Shop của tôi"
+                            showEditShopNameDialog = true
+                        },
                         onChangeAvatarClick = { photoPickerLauncher.launch("image/*") },
                         isUpdating = uiState.isUpdating
                     )
@@ -194,7 +205,7 @@ fun MyShopScreen(
                         }
                     }
                 } else {
-                    items(uiState.myBooks) { book ->
+                    items(uiState.myBooks, key = { it.id }) { book ->
                         MyProductItem(
                             book = book, 
                             onEdit = { navController.navigate(Screen.EditBook.createRoute(book.id)) },

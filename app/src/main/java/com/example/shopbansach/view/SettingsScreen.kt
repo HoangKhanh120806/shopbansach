@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -35,28 +36,55 @@ fun SettingsScreen(navController: NavController) {
     val repository = remember { AuthRepository() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    
+
     var user by remember { mutableStateOf<User?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
     var showRegisterSellerDialog by remember { mutableStateOf(false) }
+    var shopNameInput by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
+    var isProcessing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         user = repository.getCurrentUserData()
+        shopNameInput = user?.shopName ?: user?.name ?: ""
         isLoading = false
     }
 
     if (showDeleteDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Xác nhận xóa") },
-            text = { Text("Bạn có chắc chắn muốn xóa tài khoản này không? Hành động này không thể hoàn tác.") },
+            onDismissRequest = {
+                if (!isProcessing) {
+                    showDeleteDialog = false
+                    deletePassword = ""
+                }
+            },
+            title = { Text("Xác nhận xóa tài khoản") },
+            text = {
+                Column {
+                    Text("Hành động này không thể hoàn tác. Vui lòng nhập mật khẩu để xác nhận:")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = deletePassword,
+                        onValueChange = { deletePassword = it },
+                        label = { Text("Mật khẩu") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
+                    enabled = !isProcessing && deletePassword.isNotBlank(),
                     onClick = {
+                        isProcessing = true
                         scope.launch {
-                            val result = repository.deleteAccount()
+                            val result = repository.deleteAccount(deletePassword)
+                            isProcessing = false
                             if (result.isSuccess) {
+                                deletePassword = ""
+                                showDeleteDialog = false
                                 Toast.makeText(context, "Đã xóa tài khoản thành công", Toast.LENGTH_SHORT).show()
                                 navController.navigate(Screen.Login.route) {
                                     popUpTo(0) { inclusive = true }
@@ -65,14 +93,19 @@ fun SettingsScreen(navController: NavController) {
                                 Toast.makeText(context, "Lỗi: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                             }
                         }
-                        showDeleteDialog = false
                     }
                 ) {
                     Text("Xóa", color = Color.Red)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                TextButton(
+                    enabled = !isProcessing,
+                    onClick = {
+                        showDeleteDialog = false
+                        deletePassword = ""
+                    }
+                ) {
                     Text("Hủy")
                 }
             }
@@ -83,19 +116,33 @@ fun SettingsScreen(navController: NavController) {
         AlertDialog(
             onDismissRequest = { showRegisterSellerDialog = false },
             title = { Text("Đăng ký bán hàng") },
-            text = { Text("Bạn có muốn gửi yêu cầu đăng ký bán hàng? Yêu cầu của bạn sẽ được Admin xem xét và duyệt.") },
+            text = {
+                Column {
+                    Text("Nhập tên cửa hàng của bạn để gửi yêu cầu tới Admin:")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = shopNameInput,
+                        onValueChange = { shopNameInput = it },
+                        label = { Text("Tên Shop") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
+                        if (shopNameInput.isBlank()) {
+                            Toast.makeText(context, "Vui lòng nhập tên Shop", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
                         scope.launch {
-                            user?.let {
-                                val result = repository.updateUserRole(it.id, UserRole.PENDING_SELLER)
-                                if (result.isSuccess) {
-                                    Toast.makeText(context, "Yêu cầu đã được gửi! Vui lòng chờ Admin duyệt.", Toast.LENGTH_LONG).show()
-                                    user = repository.getCurrentUserData()
-                                } else {
-                                    Toast.makeText(context, "Lỗi: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
-                                }
+                            val result = repository.requestSellerRole(shopNameInput.trim())
+                            if (result.isSuccess) {
+                                Toast.makeText(context, "Yêu cầu đã được gửi! Vui lòng chờ Admin duyệt.", Toast.LENGTH_LONG).show()
+                                user = repository.getCurrentUserData()
+                            } else {
+                                Toast.makeText(context, "Lỗi: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                             }
                         }
                         showRegisterSellerDialog = false
@@ -137,6 +184,23 @@ fun SettingsScreen(navController: NavController) {
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (user == null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Không thể tải thông tin tài khoản", color = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isLoading = true
+                                user = repository.getCurrentUserData()
+                                shopNameInput = user?.shopName ?: user?.name ?: ""
+                                isLoading = false
+                            }
+                        }
+                    ) { Text("Thử lại") }
+                }
             }
         } else {
             Column(

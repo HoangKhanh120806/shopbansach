@@ -1,9 +1,12 @@
 package com.example.shopbansach.data.repository
 
+import android.util.Log
 import com.example.shopbansach.data.model.ChatMessage
 import com.example.shopbansach.data.model.ChatRoom
 import com.example.shopbansach.data.model.User
+import com.example.shopbansach.data.model.UserRole
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
@@ -20,50 +23,81 @@ class ChatRepository {
      * Lấy hoặc tạo một phòng chat giữa 2 người và đính kèm sản phẩm đang quan tâm
      */
     suspend fun getOrCreateChatRoom(user1: User, user2: User, bookId: String? = null): String {
+        val currentUid = auth.currentUser?.uid
+            ?: throw IllegalStateException("Vui lòng đăng nhập để trò chuyện")
+        require(user1.id.isNotBlank() && user2.id.isNotBlank()) { "Thông tin người dùng không hợp lệ" }
+        require(currentUid == user1.id || currentUid == user2.id) { "Không có quyền tạo phòng chat này" }
+
         val participants = listOf(user1.id, user2.id).sorted()
         val roomId = participants.joinToString("_")
+
+        fun displayName(u: User): String =
+            if (u.role == UserRole.SELLER) u.shopName?.takeIf { it.isNotBlank() } ?: u.name else u.name
+
+        fun displayAvatar(u: User): String? =
+            if (u.role == UserRole.SELLER) u.shopAvatarUrl?.takeIf { it.isNotBlank() } ?: u.avatarUrl else u.avatarUrl
+
+        val namesMap = mapOf(user1.id to displayName(user1), user2.id to displayName(user2))
+        val avatarsMap = mapOf(user1.id to displayAvatar(user1), user2.id to displayAvatar(user2))
 
         val doc = chatRoomsCollection.document(roomId).get().await()
         if (!doc.exists()) {
             val chatRoom = ChatRoom(
                 id = roomId,
                 participantIds = participants,
-                participantNames = mapOf(user1.id to user1.name, user2.id to user2.name),
-                participantAvatars = mapOf(user1.id to user1.avatarUrl, user2.id to user2.avatarUrl),
+                participantNames = namesMap,
+                participantAvatars = avatarsMap,
                 lastBookId = bookId
             )
             chatRoomsCollection.document(roomId).set(chatRoom).await()
-        } else if (bookId != null) {
-            // Cập nhật sản phẩm quan tâm mới nhất nếu có
-            chatRoomsCollection.document(roomId).update("lastBookId", bookId).await()
+        } else {
+            val updates = mutableMapOf<String, Any>(
+                "participantNames.${user1.id}" to displayName(user1),
+                "participantNames.${user2.id}" to displayName(user2)
+            )
+            displayAvatar(user1)?.let { updates["participantAvatars.${user1.id}"] = it }
+            displayAvatar(user2)?.let { updates["participantAvatars.${user2.id}"] = it }
+            if (!bookId.isNullOrBlank()) {
+                updates["lastBookId"] = bookId
+            }
+            chatRoomsCollection.document(roomId).update(updates).await()
         }
         return roomId
     }
 
     suspend fun sendMessage(roomId: String, senderId: String, receiverId: String, message: String): Result<Unit> {
         return try {
-            val messageId = firestore.collection("chatRooms").document(roomId)
-                .collection("messages").document().id
-            
+            val currentUid = auth.currentUser?.uid
+                ?: return Result.failure(Exception("Vui lòng đăng nhập để gửi tin nhắn"))
+            if (currentUid != senderId) {
+                return Result.failure(Exception("Không thể gửi tin nhắn thay người khác"))
+            }
+            if (roomId.isBlank() || receiverId.isBlank() || message.isBlank()) {
+                return Result.failure(Exception("Thông tin tin nhắn không hợp lệ"))
+            }
+
+            val chatRoomRef = chatRoomsCollection.document(roomId)
+            val msgRef = chatRoomRef.collection("messages").document()
+            val messageId = msgRef.id
+
             val chatMessage = ChatMessage(
                 id = messageId,
-                senderId = senderId,
+                senderId = currentUid,
                 receiverId = receiverId,
                 message = message,
                 timestamp = System.currentTimeMillis()
             )
 
             val batch = firestore.batch()
-            val msgRef = chatRoomsCollection.document(roomId).collection("messages").document(messageId)
             batch.set(msgRef, chatMessage)
-            
-            // Cập nhật thông tin tin nhắn cuối và tăng số tin chưa đọc cho người nhận
-            val chatRoomRef = chatRoomsCollection.document(roomId)
-            batch.update(chatRoomRef, mapOf(
-                "lastMessage" to message,
-                "lastMessageTimestamp" to chatMessage.timestamp,
-                "unreadCounts.$receiverId" to com.google.firebase.firestore.FieldValue.increment(1)
-            ))
+            batch.update(
+                chatRoomRef,
+                mapOf(
+                    "lastMessage" to message,
+                    "lastMessageTimestamp" to chatMessage.timestamp,
+                    "unreadCounts.$receiverId" to FieldValue.increment(1)
+                )
+            )
 
             batch.commit().await()
             Result.success(Unit)
@@ -73,26 +107,32 @@ class ChatRepository {
     }
 
     suspend fun markMessagesAsRead(roomId: String, userId: String) {
+        val currentUid = auth.currentUser?.uid ?: return
+        if (roomId.isBlank() || currentUid != userId) return
         try {
-            val batch = firestore.batch()
-            
-            // 1. Reset unread count cho user này trong ChatRoom
             val chatRoomRef = chatRoomsCollection.document(roomId)
-            batch.update(chatRoomRef, "unreadCounts.$userId", 0)
-            
-            // 2. Đánh dấu các tin nhắn gửi ĐẾN user này là đã đọc
             val unreadMessages = chatRoomRef.collection("messages")
                 .whereEqualTo("receiverId", userId)
                 .whereEqualTo("read", false)
                 .get().await()
-                
-            for (doc in unreadMessages.documents) {
-                batch.update(doc.reference, "read", true)
+
+            val firstBatch = firestore.batch()
+            firstBatch.update(chatRoomRef, "unreadCounts.$userId", 0)
+            val docs = unreadMessages.documents
+            docs.take(450).forEach { doc ->
+                firstBatch.update(doc.reference, "read", true)
             }
-            
-            batch.commit().await()
+            firstBatch.commit().await()
+
+            if (docs.size > 450) {
+                docs.drop(450).chunked(450).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { doc -> batch.update(doc.reference, "read", true) }
+                    batch.commit().await()
+                }
+            }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("ChatRepo", "Error marking messages as read", e)
         }
     }
 

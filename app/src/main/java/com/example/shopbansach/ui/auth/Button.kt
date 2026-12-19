@@ -2,6 +2,7 @@ package com.example.shopbansach.ui.auth
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -39,7 +40,7 @@ fun AuthButton(
         if (isLoading) {
             CircularProgressIndicator(
                 color = contentColor,
-                modifier = Modifier.height(24.dp)
+                modifier = Modifier.size(24.dp)
             )
         } else {
             Text(

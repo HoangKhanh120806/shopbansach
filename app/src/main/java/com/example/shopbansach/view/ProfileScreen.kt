@@ -85,12 +85,12 @@ fun ProfileScreen(
                             return@TextButton
                         }
                         scope.launch {
-                            val uid = currentUser?.uid ?: return@launch
-                            authRepository.updateShopName(uid, shopNameInput)
-                            val result = authRepository.updateUserRole(uid, UserRole.PENDING_SELLER)
+                            val result = authRepository.requestSellerRole(shopNameInput.trim())
                             if (result.isSuccess) {
                                 Toast.makeText(context, "Yêu cầu đã được gửi!", Toast.LENGTH_SHORT).show()
-                                userState = authRepository.getCurrentUserData() 
+                                userState = authRepository.getCurrentUserData()
+                            } else {
+                                Toast.makeText(context, "Lỗi gửi yêu cầu: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                             }
                         }
                         showRegisterSellerDialog = false
@@ -108,7 +108,13 @@ fun ProfileScreen(
             BottomBar(
                 currentRoute = Screen.Profile.route,
                 onNavigate = { route ->
-                    if (route != Screen.Profile.route) navController.navigate(route)
+                    if (route != Screen.Profile.route) {
+                        navController.navigate(route) {
+                            popUpTo(Screen.Home.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                 }
             )
         },
@@ -196,6 +202,33 @@ fun ProfileScreen(
                             ProfileMenuItem(icon = Icons.AutoMirrored.Filled.ExitToApp, title = "Đăng xuất", titleColor = Color.Red, onClick = { authRepository.logout(); navController.navigate(Screen.Login.route) { popUpTo(0) { inclusive = true } } })
                         }
                     }
+                } else if (isLoggedIn) {
+                    Text(
+                        text = "Không thể tải hồ sơ người dùng",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isLoading = true
+                                val data = authRepository.getCurrentUserData()
+                                userState = data
+                                shopNameInput = data?.shopName ?: data?.name ?: ""
+                                isLoading = false
+                            }
+                        }
+                    ) { Text("Thử lại") }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(
+                        onClick = {
+                            authRepository.logout()
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    ) { Text("Đăng xuất", color = Color.Red) }
                 } else {
                     Text(text = "Chào mừng bạn", style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(24.dp))

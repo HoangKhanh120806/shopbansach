@@ -1,5 +1,6 @@
 package com.example.shopbansach.view
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,12 +9,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.filled.RemoveShoppingCart
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,11 +30,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.shopbansach.data.model.CartItem
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.navigation.Screen
 import com.example.shopbansach.utils.CurrencyUtils
-import com.example.shopbansach.utils.SharedTopAppBar
-import com.example.shopbansach.utils.PrimaryButton
 import com.example.shopbansach.utils.CustomCard
+import com.example.shopbansach.utils.PrimaryButton
+import com.example.shopbansach.utils.SharedTopAppBar
+import com.example.shopbansach.viewmodel.CartActionState
 import com.example.shopbansach.viewmodel.CartViewModel
 
 @Composable
@@ -42,28 +45,50 @@ fun CartScreen(
     viewModel: CartViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    
-    val selectedItems = remember(uiState.cartItems) { 
-        uiState.cartItems.filter { it.isSelected && it.stock > 0 } 
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.errorMessage, uiState.actionState) {
+        uiState.errorMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.resetActionState()
+        }
+        if (uiState.actionState is CartActionState.Error) {
+            Toast.makeText(context, (uiState.actionState as CartActionState.Error).message, Toast.LENGTH_LONG).show()
+            viewModel.resetActionState()
+        }
     }
-    
-    val subtotal = remember(selectedItems) { 
-        selectedItems.sumOf { it.price * it.quantity } 
+
+    val selectedItems = remember(uiState.cartItems) {
+        uiState.cartItems.filter { it.isSelected && it.stock > 0 && it.quantity in 1..it.stock }
     }
-    
-    // Logic phí ship: Miễn phí nếu trên 500k
-    val shipping = if (subtotal == 0L) 0L else if (subtotal >= 500000L) 0L else 30000L
-    
+
+    val hasSelectedInsufficient = remember(uiState.cartItems) {
+        uiState.cartItems.any { it.isSelected && it.stock > 0 && it.quantity > it.stock }
+    }
+
+    val subtotal = remember(selectedItems) {
+        selectedItems.sumOf { it.price * it.quantity }
+    }
+
+    val shopCount = remember(selectedItems) {
+        selectedItems.map { it.ownerId.trim().ifBlank { "__unknown__" } }.distinct().size
+    }
+
+    val shipping = remember(selectedItems) {
+        Constants.calculateShippingFeeForItems(selectedItems)
+    }
+
     val isAllSelected = remember(uiState.cartItems) {
         val available = uiState.cartItems.filter { it.stock > 0 }
         available.isNotEmpty() && available.all { it.isSelected }
     }
 
-    val hasAvailableItems = remember(uiState.cartItems) { 
-        uiState.cartItems.any { it.stock > 0 } 
+    val hasAvailableItems = remember(uiState.cartItems) {
+        uiState.cartItems.any { it.stock > 0 }
     }
 
     var itemToRemove by remember { mutableStateOf<CartItem?>(null) }
+    var showClearCartDialog by remember { mutableStateOf(false) }
 
     if (itemToRemove != null) {
         AlertDialog(
@@ -84,6 +109,25 @@ fun CartScreen(
         )
     }
 
+    if (showClearCartDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearCartDialog = false },
+            title = { Text("Xóa toàn bộ giỏ hàng") },
+            text = { Text("Bạn có chắc muốn xóa tất cả sản phẩm khỏi giỏ hàng?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearCart()
+                    showClearCartDialog = false
+                }) {
+                    Text("Xóa tất cả", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearCartDialog = false }) { Text("Hủy") }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             SharedTopAppBar(
@@ -91,8 +135,8 @@ fun CartScreen(
                 onBackClick = { navController.popBackStack() },
                 actions = {
                     if (uiState.cartItems.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.clearCart() }) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        IconButton(onClick = { showClearCartDialog = true }) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "Xóa tất cả", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -113,13 +157,13 @@ fun CartScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.clickable { 
-                                    if (hasAvailableItems) viewModel.toggleSelectAll(!isAllSelected) 
+                                modifier = Modifier.clickable {
+                                    if (hasAvailableItems) viewModel.toggleSelectAll(!isAllSelected)
                                 },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
-                                    checked = isAllSelected, 
+                                    checked = isAllSelected,
                                     onCheckedChange = { viewModel.toggleSelectAll(it) },
                                     enabled = hasAvailableItems
                                 )
@@ -131,7 +175,16 @@ fun CartScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        
+
+                        if (hasSelectedInsufficient) {
+                            Text(
+                                text = "Một số sản phẩm đã chọn vượt quá tồn kho, vui lòng giảm số lượng.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,17 +198,23 @@ fun CartScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                if (subtotal > 0 && subtotal < 500000L) {
-                                    Text(
-                                        "Mua thêm ${CurrencyUtils.formatPrice(500000L - subtotal)} để Freeship",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFE65100)
-                                    )
-                                } else if (subtotal >= 500000L) {
+                                if (subtotal > 0 && shipping == 0L) {
                                     Text(
                                         "Đã đủ điều kiện Freeship",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF2E7D32)
+                                    )
+                                } else if (shopCount > 1 && shipping > 0L) {
+                                    Text(
+                                        "Tách thành $shopCount đơn theo shop (Freeship từng shop từ 500.000đ)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFE65100)
+                                    )
+                                } else if (subtotal > 0 && subtotal < Constants.FREE_SHIPPING_THRESHOLD) {
+                                    Text(
+                                        "Mua thêm ${CurrencyUtils.formatPrice(Constants.FREE_SHIPPING_THRESHOLD - subtotal)} để Freeship",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFE65100)
                                     )
                                 }
                             }
@@ -163,23 +222,42 @@ fun CartScreen(
                                 text = "MUA HÀNG (${selectedItems.size})",
                                 onClick = { navController.navigate(Screen.Checkout.createRoute()) },
                                 modifier = Modifier.width(180.dp),
-                                enabled = selectedItems.isNotEmpty()
+                                enabled = selectedItems.isNotEmpty() && !hasSelectedInsufficient
                             )
                         }
                     }
                 }
             } else {
-                BottomBar(currentRoute = Screen.Cart.route, onNavigate = { navController.navigate(it) })
+                BottomBar(
+                    currentRoute = Screen.Cart.route,
+                    onNavigate = { route ->
+                        if (route != Screen.Cart.route) {
+                            navController.navigate(route) {
+                                popUpTo(Screen.Home.route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    }
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding -> 
+    ) { innerPadding ->
         if (uiState.isLoading) {
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else if (uiState.cartItems.isEmpty()) {
-            EmptyCartView(onShopNow = { navController.navigate(Screen.Home.route) })
+            EmptyCartView(
+                modifier = Modifier.padding(innerPadding),
+                onShopNow = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -192,14 +270,19 @@ fun CartScreen(
                     CartItemCard(
                         item = item,
                         onToggleSelection = { viewModel.toggleSelection(item.bookId, it) },
-                        onIncrease = { 
+                        onIncrease = {
                             if (item.quantity < item.stock) {
                                 viewModel.updateQuantity(item.bookId, item.quantity + 1)
                             }
                         },
-                        onDecrease = { 
-                            if (item.quantity > 1) viewModel.updateQuantity(item.bookId, item.quantity - 1)
-                            else itemToRemove = item
+                        onDecrease = {
+                            if (item.stock <= 0) {
+                                itemToRemove = item
+                            } else if (item.quantity > 1) {
+                                viewModel.updateQuantity(item.bookId, item.quantity - 1)
+                            } else {
+                                itemToRemove = item
+                            }
                         },
                         onRemove = { itemToRemove = item }
                     )
@@ -274,16 +357,16 @@ fun CartItemCard(
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Icon(
-                        Icons.Default.Storefront, 
-                        null, 
-                        tint = Color.Black.copy(alpha = 0.6f), 
+                        Icons.Default.Storefront,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = item.shopName.ifEmpty { "Cửa hàng sách" }, 
-                        fontSize = 13.sp, 
-                        color = Color.Black.copy(alpha = 0.8f),
+                        text = item.shopName.ifEmpty { "Cửa hàng sách" },
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -363,9 +446,12 @@ fun CartItemCard(
 }
 
 @Composable
-fun EmptyCartView(onShopNow: () -> Unit) {
+fun EmptyCartView(
+    modifier: Modifier = Modifier,
+    onShopNow: () -> Unit
+) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
