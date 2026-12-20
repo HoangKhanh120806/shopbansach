@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+import com.example.shopbansach.data.model.Voucher
+
 sealed class CartActionState {
     data object Idle : CartActionState()
     data object Loading : CartActionState()
@@ -29,6 +31,7 @@ sealed class CartActionState {
 
 data class CartUiState(
     val cartItems: List<CartItem> = emptyList(),
+    val appliedVoucher: Voucher? = null,
     val isLoading: Boolean = false,
     val actionState: CartActionState = CartActionState.Idle,
     val errorMessage: String? = null

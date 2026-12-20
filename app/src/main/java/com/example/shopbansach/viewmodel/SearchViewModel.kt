@@ -13,6 +13,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class SortOption(val label: String) {
+    DEFAULT("Mặc định"),
+    PRICE_ASC("Giá: Thấp -> Cao"),
+    PRICE_DESC("Giá: Cao -> Thấp"),
+    BEST_SELLER("Được xem nhiều"),
+    HIGHEST_RATING("Đánh giá cao")
+}
+
 data class SearchUiState(
     val searchResults: List<Book> = emptyList(),
     val filteredResults: List<Book> = emptyList(),
@@ -20,6 +28,7 @@ data class SearchUiState(
     val isLoading: Boolean = false,
     val searchQuery: String = "",
     val selectedCategory: String = "Tất cả",
+    val selectedSort: SortOption = SortOption.DEFAULT,
     val minPrice: Long? = null,
     val maxPrice: Long? = null,
     val minRating: Int = 0,
