@@ -70,6 +70,7 @@ fun CheckoutScreen(
     var hasUserEditedAddress by remember { mutableStateOf(false) }
     var lastAppliedAddressId by remember { mutableStateOf<String?>(null) }
     var selectedPayment by remember { mutableStateOf("cod") }
+    var showMomoDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(cartUiState.errorMessage) {
         cartUiState.errorMessage?.let {
