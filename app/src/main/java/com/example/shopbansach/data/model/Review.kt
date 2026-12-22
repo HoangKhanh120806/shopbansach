@@ -23,7 +23,7 @@ data class Review(
     
     @get:PropertyName("comment") @set:PropertyName("comment")
     var comment: String = "",
-    
+
     @get:PropertyName("createdAt") @set:PropertyName("createdAt")
     var createdAt: Long = System.currentTimeMillis()
 )
