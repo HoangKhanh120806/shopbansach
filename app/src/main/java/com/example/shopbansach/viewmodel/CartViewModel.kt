@@ -89,9 +89,11 @@ class CartViewModel(
                             author = book.author,
                             ownerId = book.ownerId,
                             shopName = book.shopName,
-                            stock = book.stock
+                            stock = book.stock,
+                            quantity = if (book.stock > 0) item.quantity.coerceIn(1, book.stock) else item.quantity,
+                            isSelected = item.isSelected && book.stock > 0
                         )
-                    } ?: item.copy(stock = 0)
+                    } ?: item.copy(stock = 0, isSelected = false)
                 }
 
                 _uiState.update { it.copy(cartItems = validatedItems, isLoading = false) }
@@ -175,6 +177,12 @@ class CartViewModel(
             return
         }
 
+        val bookCounts = checkoutItems.groupBy { it.ownerId.trim() }.values.map { it.size }
+        if (checkoutItems.size > 10 || bookCounts.size > 4 || bookCounts.any { it > 5 }) {
+            _uiState.update { it.copy(errorMessage = "Mỗi lần đặt tối đa 10 đầu sách từ 4 shop, mỗi shop tối đa 5") }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
@@ -224,16 +232,19 @@ class CartViewModel(
                         val snapshot = snapshotsByBookId.getValue(bookId)
                         val currentStock = snapshot.getLong("stock") ?: 0L
                         if (currentStock < qty) throw Exception("Sản phẩm không đủ tồn kho")
-                        transaction.update(snapshot.reference, "stock", currentStock - qty)
                     }
 
                     val now = System.currentTimeMillis()
                     val itemsBySeller = verifiedItems.groupBy { it.ownerId.trim() }
+                    var paymentCode = ""
                     val ordersToCreate = itemsBySeller.map { (sellerId, shopItems) ->
                         val shopSubtotal = shopItems.sumOf { it.price * it.quantity }
                         val shopShipping = Constants.calculateShippingFee(shopSubtotal)
                         val authoritativeTotal = shopSubtotal + shopShipping
                         val orderRef = firestore.collection("orders").document()
+                        if (paymentCode.isEmpty()) {
+                            paymentCode = com.example.shopbansach.utils.PaymentUtils.transferContent(orderRef.id)
+                        }
                         Order(
                             id = orderRef.id,
                             userId = currentUserId,
@@ -241,6 +252,9 @@ class CartViewModel(
                             totalPrice = authoritativeTotal,
                             shippingAddress = address,
                             paymentMethod = paymentMethod,
+                            paymentCode = paymentCode,
+                            status = if (paymentMethod == "cod") Constants.OrderStatus.PENDING
+                                else Constants.OrderStatus.PENDING_PAYMENT,
                             sellerIds = if (sellerId.isNotEmpty()) listOf(sellerId) else emptyList(),
                             createdAt = now
                         ) to orderRef
@@ -248,6 +262,15 @@ class CartViewModel(
 
                     ordersToCreate.forEach { (order, orderRef) ->
                         transaction.set(orderRef, order)
+                        order.items.groupBy { it.bookId }.forEach { (bookId, items) ->
+                            val snapshot = snapshotsByBookId.getValue(bookId)
+                            val currentStock = snapshot.getLong("stock") ?: 0L
+                            transaction.update(
+                                snapshot.reference,
+                                "stock", currentStock - items.sumOf { it.quantity.toLong() },
+                                "lastOrderId", orderRef.id
+                            )
+                        }
                     }
 
                     if (!isBuyNow) {
@@ -266,14 +289,16 @@ class CartViewModel(
                         Notification(
                             userId = currentUserId,
                             title = "🎉 Đặt hàng thành công",
-                            message = "Đơn hàng chứa '$firstItemName'$moreItems đã được tạo. Shop sẽ sớm xác nhận cho bạn nhé!",
+                            message = "Đơn hàng chứa '$firstItemName'$moreItems đã được tạo. " +
+                                if (paymentMethod == "cod") "Shop sẽ sớm xác nhận cho bạn nhé!"
+                                else "Vui lòng chuyển khoản trong 24 giờ để đơn được gửi đến shop.",
                             type = "ORDER",
                             orderId = createdOrder.id
                         )
                     )
 
                     val sellerId = createdOrder.sellerIds.firstOrNull().orEmpty()
-                    if (sellerId.isNotEmpty()) {
+                    if (sellerId.isNotEmpty() && paymentMethod == "cod") {
                         notificationRepository.createNotification(
                             Notification(
                                 userId = sellerId,

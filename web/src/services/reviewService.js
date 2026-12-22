@@ -46,6 +46,15 @@ export const reviewService = {
     const rating = Number(review.rating);
     if (rating < 1 || rating > 5) throw new Error('Số sao đánh giá phải từ 1 đến 5');
 
+    // Tìm đơn đã giao có chứa sách này (rules yêu cầu orderId)
+    const orders = await getDocs(query(collection(db, 'orders'), where('userId', '==', currentUid)));
+    const order = orders.docs.find((d) => {
+      const data = d.data();
+      return ['Đã giao', 'Hoàn thành', 'Thành công'].includes(data.status) &&
+        (data.items || []).some((i) => i.bookId === review.bookId);
+    });
+    if (!order) throw new Error('Bạn chỉ có thể đánh giá sau khi đã mua sách này');
+
     await runTransaction(db, async (transaction) => {
       const bookRef = doc(db, 'books', review.bookId);
       const bookSnap = await transaction.get(bookRef);
@@ -66,6 +75,7 @@ export const reviewService = {
       const reviewDoc = {
         id: reviewDocId,
         bookId: review.bookId,
+        orderId: order.id,
         userId: review.userId,
         userName: review.userName || '',
         userAvatarUrl: review.userAvatarUrl || null,

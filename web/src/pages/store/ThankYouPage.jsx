@@ -4,6 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { LoadingScreen } from '../../components/RouteGuards';
 import { orderService } from '../../services/orderService';
 import { formatPrice } from '../../utils/currency';
+import PaymentInfo from '../../components/PaymentInfo';
 
 export default function ThankYouPage() {
   const { orderIds } = useParams();
@@ -43,9 +44,11 @@ export default function ThankYouPage() {
         Cảm ơn
       </h1>
       <p style={{ margin: '0 0 28px', color: 'var(--on-surface-variant)' }}>
-        {orders.length > 1
-          ? `${orders.length} đơn hàng theo từng shop đã được xác nhận.`
-          : 'Đơn hàng của bạn đã được xác nhận.'}
+        {orders.some((o) => o.paymentMethod === 'momo')
+          ? 'Đơn đang chờ thanh toán. Vui lòng chuyển khoản trong 24 giờ để đơn được gửi đến shop.'
+          : orders.length > 1
+          ? `${orders.length} đơn hàng theo từng shop đã được ghi nhận, đang chờ shop xác nhận.`
+          : 'Đơn hàng của bạn đã được ghi nhận, đang chờ shop xác nhận.'}
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, textAlign: 'left', marginBottom: 24 }}>
@@ -85,6 +88,10 @@ export default function ThankYouPage() {
           Tổng thanh toán tất cả đơn: <strong>{formatPrice(totalCombined)}</strong>
         </div>
       )}
+
+      <div style={{ marginBottom: 20 }}>
+        <PaymentInfo order={orders[0]} orders={orders} />
+      </div>
 
       <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
         <Link to="/orders" className="btn btn-outline">

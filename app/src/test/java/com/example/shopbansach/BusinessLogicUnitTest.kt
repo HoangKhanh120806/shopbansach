@@ -29,7 +29,6 @@ class BusinessLogicUnitTest {
         assertEquals(
             listOf(
                 Constants.OrderStatus.SHIPPING,
-                Constants.OrderStatus.COMPLETED,
                 Constants.OrderStatus.CANCELLED
             ),
             Constants.allowedNextOrderStatuses(Constants.OrderStatus.PENDING)

@@ -1,6 +1,7 @@
 package com.example.shopbansach.data.repository
 
 import com.example.shopbansach.data.model.User
+import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.data.model.UserRole
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -44,7 +45,12 @@ class AuthRepository {
 
     suspend fun loginUser(email: String, password: String): Result<Unit> {
         return try {
-            auth.signInWithEmailAndPassword(email.trim(), password).await()
+            val uid = auth.signInWithEmailAndPassword(email.trim(), password).await().user?.uid
+                ?: throw Exception("Đăng nhập thất bại")
+            if (!firestore.collection("users").document(uid).get().await().exists()) {
+                auth.signOut()
+                throw Exception("Tài khoản không còn tồn tại")
+            }
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -199,6 +205,12 @@ class AuthRepository {
 
     private suspend fun cleanUpUserData(userId: String) {
         val userRef = firestore.collection("users").document(userId)
+        val hasOpenOrders = firestore.collection("orders").whereArrayContains("sellerIds", userId).get().await()
+            .documents.any {
+                val s = it.getString("status") ?: ""
+                !Constants.isCompletedStatus(s) && !Constants.isCancelledStatus(s)
+            }
+        if (hasOpenOrders) throw Exception("Shop còn đơn chưa hoàn tất, hãy xử lý trước khi xóa tài khoản")
         val refsToDelete = mutableListOf<DocumentReference>()
 
         val books = firestore.collection("books").whereEqualTo("ownerId", userId).get().await()

@@ -1,6 +1,9 @@
+import PaymentInfo from '../../components/PaymentInfo';
+import { paymentLabel } from '../../config/payment';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../../components/PageHeader';
+import ConfirmModal from '../../components/ConfirmModal';
 import { LoadingScreen } from '../../components/RouteGuards';
 import { useAuth } from '../../contexts/AuthContext';
 import { orderService } from '../../services/orderService';
@@ -20,6 +23,21 @@ export default function OrderHistoryPage() {
   const [orders, setOrders] = useState([]);
   const [selectedStatus, setSelectedStatus] = useState('Tất cả');
   const [loading, setLoading] = useState(true);
+  const [cancelId, setCancelId] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    try {
+      await orderService.cancelUnpaidOrder(cancelId);
+      setOrders(await orderService.getOrdersByUser(firebaseUser.uid));
+    } catch (err) {
+      window.alert(err.message || 'Không hủy được đơn');
+    } finally {
+      setCancelling(false);
+      setCancelId(null);
+    }
+  };
 
   useEffect(() => {
     if (!firebaseUser?.uid) return;
@@ -51,6 +69,18 @@ export default function OrderHistoryPage() {
           </button>
         ))}
       </div>
+
+      <ConfirmModal
+        open={Boolean(cancelId)}
+        title="Hủy đơn này?"
+        message="Nếu bạn đã chuyển khoản, đừng hủy. Hãy chờ admin xác nhận."
+        confirmLabel="Hủy đơn"
+        cancelLabel="Giữ lại"
+        danger
+        loading={cancelling}
+        onConfirm={handleCancel}
+        onCancel={() => setCancelId(null)}
+      />
 
       {loading ? (
         <LoadingScreen />
@@ -128,9 +158,18 @@ export default function OrderHistoryPage() {
                 </div>
               )}
 
+              {order.status === OrderStatus.PENDING_PAYMENT && <PaymentInfo order={order} orders={orders} />}
+              {order.status === OrderStatus.PENDING_PAYMENT && (
+                <div style={{ textAlign: 'right', margin: '8px 0' }}>
+                  <button type="button" className="btn btn-sm btn-danger" onClick={() => setCancelId(order.id)}>
+                    Hủy đơn
+                  </button>
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: 'var(--on-surface-variant)', fontSize: '0.88rem' }}>
-                  Thanh toán: {(order.paymentMethod || 'cod').toUpperCase()}
+                  Thanh toán: {paymentLabel(order.paymentMethod)}
                 </span>
                 <div>
                   Tổng cộng:{' '}

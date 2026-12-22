@@ -63,7 +63,7 @@ class AdminStatisticsViewModel(
                     if (!Constants.isCancelledStatus(order.status)) {
                         val isCompleted = Constants.isCompletedStatus(order.status)
                         order.items.forEach { item ->
-                            bookSales[item.title] = (bookSales[item.title] ?: 0) + item.quantity
+                            if (isCompleted) bookSales[item.title] = (bookSales[item.title] ?: 0) + item.quantity
 
                             if (isCompleted) {
                                 val ownerKey = item.ownerId.ifBlank { "unknown" }

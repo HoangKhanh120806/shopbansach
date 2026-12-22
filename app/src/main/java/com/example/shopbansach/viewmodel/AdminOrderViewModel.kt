@@ -61,6 +61,20 @@ class AdminOrderViewModel(
                     if (order != null) {
                         val notification = OrderRepository.buildOrderStatusNotification(orderId, order, newStatus, byAdmin = true)
                         notificationRepository.createNotification(notification)
+                        // Tiền đã về: lúc này mới báo cho shop
+                        val sellerId = order.sellerIds.firstOrNull()
+                        if (sellerId != null && order.status == com.example.shopbansach.data.model.Constants.OrderStatus.PENDING_PAYMENT &&
+                            newStatus == com.example.shopbansach.data.model.Constants.OrderStatus.PENDING) {
+                            notificationRepository.createNotification(
+                                com.example.shopbansach.data.model.Notification(
+                                    userId = sellerId,
+                                    title = "🆕 Có đơn hàng mới!",
+                                    message = "Đơn #${orderId.takeLast(6).uppercase()} đã thanh toán. Kiểm tra ngay!",
+                                    type = "SELLER_ORDER",
+                                    orderId = orderId
+                                )
+                            )
+                        }
                     }
                     _uiState.update { it.copy(actionSuccessMessage = "Đã cập nhật trạng thái đơn hàng", isLoading = false) }
                     loadOrders()

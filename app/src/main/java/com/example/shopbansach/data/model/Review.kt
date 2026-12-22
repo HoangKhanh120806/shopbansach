@@ -8,6 +8,9 @@ data class Review(
     
     @get:PropertyName("bookId") @set:PropertyName("bookId")
     var bookId: String = "",
+
+    @get:PropertyName("orderId") @set:PropertyName("orderId")
+    var orderId: String = "",
     
     @get:PropertyName("userId") @set:PropertyName("userId")
     var userId: String = "",

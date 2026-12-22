@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../config/payment';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
@@ -135,6 +136,29 @@ export default function AdminOrderManagePage() {
                     </div>
                   ))}
                 </div>
+
+                <div style={{ fontSize: '0.88rem', marginBottom: 8 }}>
+                  Thanh toán: {paymentLabel(order.paymentMethod)}
+                  {order.paymentMethod === 'momo' && order.paymentCode ? ` · Mã CK: ${order.paymentCode}` : ''}
+                </div>
+
+                {order.status === OrderStatus.PENDING_PAYMENT && (
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 8 }}>
+                    Cần nhận:{' '}
+                    {formatPrice(
+                      orders
+                        .filter(
+                          (o) =>
+                            o.status === order.status &&
+                            o.userId === order.userId &&
+                            o.paymentCode === order.paymentCode &&
+                            o.createdAt === order.createdAt
+                        )
+                        .reduce((sum, o) => sum + Number(o.totalPrice || 0), 0)
+                    )}
+                    {Date.now() - order.createdAt > 24 * 60 * 60 * 1000 ? ' · QUÁ HẠN' : ''}
+                  </div>
+                )}
 
                 <div
                   style={{

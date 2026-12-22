@@ -190,7 +190,7 @@ fun CartScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text("Tổng cộng", style = MaterialTheme.typography.labelMedium)
                                 Text(
                                     CurrencyUtils.formatPrice(subtotal + shipping),
@@ -221,7 +221,7 @@ fun CartScreen(
                             PrimaryButton(
                                 text = "MUA HÀNG (${selectedItems.size})",
                                 onClick = { navController.navigate(Screen.Checkout.createRoute()) },
-                                modifier = Modifier.width(180.dp),
+                                modifier = Modifier.width(160.dp),
                                 enabled = selectedItems.isNotEmpty() && !hasSelectedInsufficient
                             )
                         }
@@ -309,15 +309,15 @@ fun CartItemCard(
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp), 
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
-                checked = item.isSelected && !isOutOfStock, 
+                checked = item.isSelected && !isOutOfStock,
                 onCheckedChange = onToggleSelection,
                 enabled = !isOutOfStock
             )
-            
+
             Box {
                 AsyncImage(
                     model = item.imageUrl,
@@ -339,9 +339,9 @@ fun CartItemCard(
                     }
                 }
             }
-            
+
             Spacer(modifier = Modifier.width(12.dp))
-            
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
@@ -351,7 +351,7 @@ fun CartItemCard(
                     overflow = TextOverflow.Ellipsis,
                     color = if (isOutOfStock) Color.Gray else Color.Unspecified
                 )
-                
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 2.dp)
@@ -372,16 +372,16 @@ fun CartItemCard(
                 }
 
                 Text(
-                    text = item.author, 
-                    fontSize = 12.sp, 
+                    text = item.author,
+                    fontSize = 12.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(top = 2.dp)
                 )
-                
+
                 if (isInsufficient) {
                     Text(
-                        "Chỉ còn ${item.stock} sản phẩm", 
-                        color = Color(0xFFE65100), 
+                        "Chỉ còn ${item.stock} sản phẩm",
+                        color = Color(0xFFE65100),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -394,7 +394,7 @@ fun CartItemCard(
                     fontSize = 15.sp,
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
-                
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -404,7 +404,7 @@ fun CartItemCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), 
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 RoundedCornerShape(10.dp)
                             )
                     ) {
@@ -412,25 +412,25 @@ fun CartItemCard(
                             Icon(Icons.Default.Remove, null, modifier = Modifier.size(18.dp))
                         }
                         Text(
-                            text = "${item.quantity}", 
-                            modifier = Modifier.padding(horizontal = 10.dp), 
+                            text = "${item.quantity}",
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp
                         )
                         IconButton(
-                            onClick = onIncrease, 
+                            onClick = onIncrease,
                             modifier = Modifier.size(36.dp),
                             enabled = !isOutOfStock && item.quantity < item.stock
                         ) {
                             Icon(
-                                Icons.Default.Add, 
-                                null, 
+                                Icons.Default.Add,
+                                null,
                                 modifier = Modifier.size(18.dp),
                                 tint = if (isOutOfStock || item.quantity >= item.stock) Color.Gray else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
-                    
+
                     IconButton(
                         onClick = onRemove,
                         colors = IconButtonDefaults.iconButtonColors(
@@ -456,8 +456,8 @@ fun EmptyCartView(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            Icons.Default.RemoveShoppingCart, 
-            null, 
+            Icons.Default.RemoveShoppingCart,
+            null,
             modifier = Modifier.size(100.dp),
             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
         )

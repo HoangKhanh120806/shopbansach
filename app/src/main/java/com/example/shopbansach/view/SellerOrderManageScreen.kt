@@ -1,5 +1,7 @@
 package com.example.shopbansach.view
 
+import com.example.shopbansach.data.model.Constants
+import com.example.shopbansach.utils.PaymentUtils
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -135,6 +137,7 @@ fun SellerOrderItemCard(
                 Text(text = "Đơn: #${order.id.takeLast(6).uppercase()}", fontWeight = FontWeight.Bold)
                 AssistChip(
                     onClick = { showStatusDialog = true },
+                    enabled = Constants.allowedNextOrderStatuses(order.status).isNotEmpty(),
                     label = { Text(order.status) },
                     trailingIcon = { Icon(Icons.Default.FilterList, null, modifier = Modifier.size(16.dp)) }
                 )
@@ -169,6 +172,9 @@ fun SellerOrderItemCard(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
+            Text("Thanh toán: ${PaymentUtils.getPaymentMethodName(order.paymentMethod)}" +
+                order.paymentCode.takeIf { it.isNotBlank() && PaymentUtils.isOnlinePayment(order.paymentMethod) }
+                    ?.let { " · Mã CK: $it" }.orEmpty(), fontSize = 13.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     text = if (isMultiSellerOrder) "Doanh thu shop:" else "Tổng tiền:",

@@ -1,3 +1,4 @@
+import { isCancelledStatus, isCompletedStatus } from '../utils/constants';
 import {
   createUserWithEmailAndPassword,
   deleteUser,
@@ -45,6 +46,11 @@ async function isCurrentUserAdmin() {
 async function cleanUpUserData(userId) {
   const userRef = doc(db, 'users', userId);
   const refsToDelete = [];
+
+  const sold = await getDocs(query(collection(db, 'orders'), where('sellerIds', 'array-contains', userId)));
+  if (sold.docs.some((d) => !isCompletedStatus(d.data().status || '') && !isCancelledStatus(d.data().status || ''))) {
+    throw new Error('Shop còn đơn chưa hoàn tất, hãy xử lý trước khi xóa tài khoản');
+  }
 
   const booksSnap = await getDocs(query(collection(db, 'books'), where('ownerId', '==', userId)));
   booksSnap.forEach((d) => refsToDelete.push(d.ref));

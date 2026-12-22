@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../config/payment';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
@@ -59,7 +60,7 @@ export default function SellerOrderManagePage() {
       />
 
       <div className="pills-row" style={{ marginBottom: 18 }}>
-        {['Tất cả', ...OrderStatus.ALL].map((st) => (
+        {['Tất cả', ...OrderStatus.ALL.filter((s) => s !== OrderStatus.PENDING_PAYMENT)].map((st) => (
           <button
             key={st}
             type="button"
@@ -122,6 +123,11 @@ export default function SellerOrderManagePage() {
                       <strong>{formatPrice(item.price * item.quantity)}</strong>
                     </div>
                   ))}
+                </div>
+
+                <div style={{ fontSize: '0.88rem', marginBottom: 8 }}>
+                  Thanh toán: {paymentLabel(order.paymentMethod)}
+                  {order.paymentMethod === 'momo' && order.paymentCode ? ` · Mã CK: ${order.paymentCode}` : ''}
                 </div>
 
                 <div

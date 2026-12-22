@@ -11,9 +11,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.*
@@ -74,7 +72,6 @@ fun CheckoutScreen(
     var hasUserEditedAddress by remember { mutableStateOf(false) }
     var lastAppliedAddressId by remember { mutableStateOf<String?>(null) }
     var selectedPayment by remember { mutableStateOf(PaymentUtils.PAYMENT_COD) }
-    var showPaymentDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(cartUiState.errorMessage) {
         cartUiState.errorMessage?.let {
@@ -298,21 +295,7 @@ fun CheckoutScreen(
                         }
                     },
                     title = "Ví điện tử MoMo",
-                    subtitle = "Quét mã QR / Chuyển khoản Ví MoMo"
-                )
-                PaymentOption(
-                    selected = selectedPayment == PaymentUtils.PAYMENT_BANKING,
-                    onClick = { selectedPayment = PaymentUtils.PAYMENT_BANKING },
-                    icon = { Icon(Icons.Default.AccountBalance, null, tint = Color(0xFF1E3A8A)) },
-                    title = "Chuyển khoản Ngân hàng",
-                    subtitle = "Quét mã QR Chuyển khoản VietQR"
-                )
-                PaymentOption(
-                    selected = selectedPayment == PaymentUtils.PAYMENT_CARD,
-                    onClick = { selectedPayment = PaymentUtils.PAYMENT_CARD },
-                    icon = { Icon(Icons.Default.Payments, null, tint = MaterialTheme.colorScheme.tertiary) },
-                    title = "Thẻ ATM / Thẻ quốc tế",
-                    subtitle = "Thanh toán thẻ trực tuyến"
+                    subtitle = "Chuyển tiền qua ví MoMo"
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

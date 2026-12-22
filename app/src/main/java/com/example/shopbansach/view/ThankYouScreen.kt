@@ -35,7 +35,7 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
     val orderRepository = remember { OrderRepository() }
     var orders by remember { mutableStateOf<List<Order>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
-    var selectedOrderForQr by remember { mutableStateOf<Order?>(null) }
+    var showQr by remember { mutableStateOf(false) }
 
     LaunchedEffect(orderId) {
         val ids = orderId.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -43,13 +43,15 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
         isLoading = false
     }
 
-    selectedOrderForQr?.let { targetOrder ->
+    val onlineOrders = orders.filter { PaymentUtils.isOnlinePayment(it.paymentMethod) }
+    if (showQr && onlineOrders.isNotEmpty()) {
+        val first = onlineOrders.first()
         OnlinePaymentDialog(
-            paymentMethod = targetOrder.paymentMethod,
-            totalPrice = targetOrder.totalPrice,
-            transferContent = "DH" + targetOrder.id.takeLast(6).uppercase(),
-            onDismissRequest = { selectedOrderForQr = null },
-            onConfirmPayment = { selectedOrderForQr = null }
+            paymentMethod = first.paymentMethod,
+            totalPrice = onlineOrders.sumOf { it.totalPrice },
+            transferContent = first.paymentCode.ifBlank { PaymentUtils.transferContent(first.id) },
+            onDismissRequest = { showQr = false },
+            onConfirmPayment = { showQr = false }
         )
     }
 
@@ -97,10 +99,12 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                 )
 
                 Text(
-                    text = if (orders.size > 1) {
-                        "${orders.size} đơn hàng theo từng shop đã được xác nhận."
+                    text = if (orders.any { PaymentUtils.isOnlinePayment(it.paymentMethod) }) {
+                        "Đơn đang chờ thanh toán. Vui lòng chuyển khoản trong 24 giờ để đơn được gửi đến shop."
+                    } else if (orders.size > 1) {
+                        "${orders.size} đơn hàng theo từng shop đã được ghi nhận, đang chờ shop xác nhận."
                     } else {
-                        "Đơn hàng của bạn đã được xác nhận."
+                        "Đơn hàng của bạn đã được ghi nhận, đang chờ shop xác nhận."
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -147,19 +151,6 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                                 Spacer(modifier = Modifier.height(16.dp))
                             }
 
-                            if (PaymentUtils.isOnlinePayment(currentOrder.paymentMethod)) {
-                                OutlinedButton(
-                                    onClick = { selectedOrderForQr = currentOrder },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Xem lại Mã QR Thanh Toán", fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-
                             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
                             Row(
@@ -169,12 +160,13 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                             ) {
                                 Text(
                                     text = if (orders.size > 1) "Thành tiền đơn này:" else "Tổng thanh toán:",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
                                 Text(
                                     text = CurrencyUtils.formatPrice(currentOrder.totalPrice),
+                                    softWrap = false,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -208,6 +200,19 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+
+                if (onlineOrders.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showQr = true },
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = RoundedCornerShape(28.dp)
+                    ) {
+                        Icon(Icons.Default.QrCode2, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Quét mã thanh toán một lần", fontWeight = FontWeight.Bold)
                     }
                 }
 

@@ -1,5 +1,7 @@
 package com.example.shopbansach.data.repository
 
+import com.example.shopbansach.data.model.Constants
+import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.data.model.Review
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -38,6 +40,17 @@ class ReviewRepository {
                 return Result.failure(Exception("Số sao đánh giá phải từ 1 đến 5"))
             }
 
+            // Tìm đơn đã giao có chứa sách này (rules yêu cầu orderId)
+            val orderId = firestore.collection("orders")
+                .whereEqualTo("userId", currentUid)
+                .get().await()
+                .toObjects(Order::class.java)
+                .firstOrNull { order ->
+                    Constants.isCompletedStatus(order.status) &&
+                        order.items.any { it.bookId == review.bookId }
+                }?.id
+                ?: return Result.failure(Exception("Bạn chỉ có thể đánh giá sau khi đã mua sách này"))
+
             firestore.runTransaction { transaction ->
                 // 1. READ: Đọc cả book và review deterministic ID trước
                 val bookRef = booksCollection.document(review.bookId)
@@ -58,7 +71,7 @@ class ReviewRepository {
                 }
 
                 // 2. WRITE
-                val reviewWithId = review.copy(id = reviewDocId, comment = review.comment.trim())
+                val reviewWithId = review.copy(id = reviewDocId, orderId = orderId, comment = review.comment.trim())
                 transaction.set(reviewDocRef, reviewWithId)
 
                 val currentRating = bookSnapshot.getDouble("rating") ?: 0.0

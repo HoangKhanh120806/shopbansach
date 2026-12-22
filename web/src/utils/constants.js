@@ -20,11 +20,12 @@ export const UserRole = {
 };
 
 export const OrderStatus = {
+  PENDING_PAYMENT: 'Chờ thanh toán',
   PENDING: 'Chờ xác nhận',
   SHIPPING: 'Đang giao',
   COMPLETED: 'Đã giao',
   CANCELLED: 'Hủy',
-  ALL: ['Chờ xác nhận', 'Đang giao', 'Đã giao', 'Hủy'],
+  ALL: ['Chờ thanh toán', 'Chờ xác nhận', 'Đang giao', 'Đã giao', 'Hủy'],
 };
 
 export function calculateShippingFee(subtotal) {
@@ -61,10 +62,13 @@ export function isCompletedStatus(status = '') {
 export function allowedNextOrderStatuses(currentStatus = '') {
   const normalized = currentStatus.trim().toLowerCase();
   if (isCancelledStatus(normalized) || isCompletedStatus(normalized)) return [];
+  if (normalized === OrderStatus.PENDING_PAYMENT.toLowerCase()) {
+    return [OrderStatus.PENDING, OrderStatus.CANCELLED];
+  }
   if (normalized === OrderStatus.SHIPPING.toLowerCase()) {
     return [OrderStatus.COMPLETED, OrderStatus.CANCELLED];
   }
-  return [OrderStatus.SHIPPING, OrderStatus.COMPLETED, OrderStatus.CANCELLED];
+  return [OrderStatus.SHIPPING, OrderStatus.CANCELLED];
 }
 
 export function getRoleLabel(role) {

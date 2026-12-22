@@ -251,33 +251,34 @@ export default function CheckoutPage() {
               </div>
             </label>
 
-            <div
-              onClick={() => showToast('Thanh toán ví Momo đang được phát triển', 'info')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                padding: 12,
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                opacity: 0.55,
-                cursor: 'not-allowed',
-              }}
-            >
-              <input type="radio" disabled />
-              <div
+            {[
+              ['momo', 'Ví điện tử MoMo', 'Chuyển khoản qua ví MoMo'],
+            ].map(([value, title, sub]) => (
+              <label
+                key={value}
                 style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: 4,
-                  background: '#A50064',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 12,
+                  borderRadius: 12,
+                  border: `1px solid var(${selectedPayment === value ? '--primary' : '--border'})`,
+                  cursor: 'pointer',
+                  marginBottom: 10,
                 }}
-              />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>Ví điện tử Momo</div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--on-surface-variant)' }}>Sắp ra mắt</div>
-              </div>
-            </div>
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  checked={selectedPayment === value}
+                  onChange={() => setSelectedPayment(value)}
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{title}</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--on-surface-variant)' }}>{sub}</div>
+                </div>
+              </label>
+            ))}
           </div>
         </div>
 

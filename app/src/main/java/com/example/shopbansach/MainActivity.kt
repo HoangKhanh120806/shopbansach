@@ -13,6 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import coil.Coil
+import coil.ImageLoader
+import coil.intercept.Interceptor
+import coil.request.ImageResult
 import com.example.shopbansach.navigation.AppNavigation
 import com.example.shopbansach.ui.theme.ShopbansachTheme
 import com.example.shopbansach.utils.NotificationHelper
@@ -47,6 +51,8 @@ class MainActivity : ComponentActivity() {
 
         super.onCreate(savedInstanceState)
 
+        setupImageLoader()
+
         notificationHelper = NotificationHelper(this)
         checkNotificationPermission()
         setupNotificationListener()
@@ -80,6 +86,26 @@ class MainActivity : ComponentActivity() {
         if (type != null) {
             notificationDataState = type to dataId
         }
+    }
+
+    // Tải ảnh Cloudinary đã thu nhỏ và nén, nhẹ hơn nhiều so với ảnh gốc
+    private fun setupImageLoader() {
+        val resize = object : Interceptor {
+            override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                val url = chain.request.data as? String
+                if (url == null || !url.contains("res.cloudinary.com") || !url.contains("/upload/v")) {
+                    return chain.proceed(chain.request)
+                }
+                val small = url.replaceFirst("/upload/", "/upload/f_auto,q_auto,w_600,c_limit/")
+                return chain.proceed(chain.request.newBuilder().data(small).build())
+            }
+        }
+        Coil.setImageLoader(
+            ImageLoader.Builder(applicationContext)
+                .components { add(resize) }
+                .crossfade(true)
+                .build()
+        )
     }
 
     private fun checkNotificationPermission() {

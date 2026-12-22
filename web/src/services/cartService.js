@@ -68,7 +68,7 @@ export const cartService = {
 
     return rawItems.map((item) => {
       const book = bookMap.get(item.bookId);
-      if (!book) return { ...item, stock: 0 };
+      if (!book) return { ...item, stock: 0, isSelected: false };
       return {
         ...item,
         title: book.title,
@@ -78,6 +78,8 @@ export const cartService = {
         ownerId: book.ownerId,
         shopName: book.shopName,
         stock: book.stock,
+        quantity: book.stock > 0 ? Math.min(item.quantity, book.stock) : item.quantity,
+        isSelected: Boolean(item.isSelected) && book.stock > 0,
       };
     });
   },

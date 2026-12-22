@@ -10,7 +10,7 @@ export default function BookCard({ book }) {
       <div className="book-cover-wrap">
         {book.imageUrl ? (
           <img
-            src={book.imageUrl}
+            src={book.imageUrl.replace('/upload/v', '/upload/f_auto,q_auto,w_400,c_limit/v')}
             alt={book.title}
             className="book-cover-img"
             loading="lazy"

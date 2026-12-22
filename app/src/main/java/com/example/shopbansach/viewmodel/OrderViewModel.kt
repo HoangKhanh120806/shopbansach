@@ -59,6 +59,15 @@ class OrderViewModel(
         }
     }
 
+    fun cancelOrder(orderId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.cancelUnpaidOrder(orderId)
+                .onSuccess { loadUserOrders() }
+                .onFailure { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.message) } }
+        }
+    }
+
     fun clearErrorMessage() {
         _uiState.update { it.copy(errorMessage = null) }
     }

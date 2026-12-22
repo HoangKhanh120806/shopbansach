@@ -1,5 +1,7 @@
 package com.example.shopbansach.view
 
+import com.example.shopbansach.utils.PaymentUtils
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,7 +105,7 @@ fun OrderHistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(uiState.orders, key = { it.id }) { order ->
-                        OrderItemCard(order)
+                        OrderItemCard(order, uiState.orders, onCancel = { viewModel.cancelOrder(order.id) })
                     }
                 }
             }
@@ -111,7 +114,13 @@ fun OrderHistoryScreen(
 }
 
 @Composable
-fun OrderItemCard(order: Order) {
+fun OrderItemCard(order: Order, allOrders: List<Order>, onCancel: () -> Unit) {
+    var confirmCancel by remember { mutableStateOf(false) }
+    // Các đơn đặt cùng lần dùng chung mã chuyển khoản và thanh toán một lần
+    val payGroup = if (order.paymentCode.isBlank()) listOf(order) else allOrders.filter {
+        it.paymentCode == order.paymentCode && it.createdAt == order.createdAt &&
+            it.status == Constants.OrderStatus.PENDING_PAYMENT
+    }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val dateString = dateFormat.format(Date(order.createdAt))
 
@@ -206,6 +215,39 @@ fun OrderItemCard(order: Order) {
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
+
+            val showPayment = remember { mutableStateOf(false) }
+            Text("Thanh toán: ${PaymentUtils.getPaymentMethodName(order.paymentMethod)}", fontSize = 12.sp)
+            if (PaymentUtils.isOnlinePayment(order.paymentMethod) && order.status == Constants.OrderStatus.PENDING_PAYMENT) {
+                TextButton(onClick = { showPayment.value = true }) { Text("Xem thông tin chuyển khoản") }
+            }
+            if (order.status == Constants.OrderStatus.PENDING_PAYMENT) {
+                TextButton(onClick = { confirmCancel = true }) {
+                    Text("Hủy đơn", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (confirmCancel) {
+                AlertDialog(
+                    onDismissRequest = { confirmCancel = false },
+                    title = { Text("Hủy đơn này?") },
+                    text = { Text("Nếu bạn đã chuyển khoản, đừng hủy. Hãy chờ admin xác nhận.") },
+                    confirmButton = {
+                        TextButton(onClick = { confirmCancel = false; onCancel() }) { Text("Hủy đơn") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmCancel = false }) { Text("Giữ lại") }
+                    }
+                )
+            }
+            if (showPayment.value) {
+                OnlinePaymentDialog(
+                    paymentMethod = order.paymentMethod,
+                    totalPrice = payGroup.sumOf { it.totalPrice },
+                    transferContent = order.paymentCode.ifBlank { PaymentUtils.transferContent(order.id) },
+                    onDismissRequest = { showPayment.value = false },
+                    onConfirmPayment = { showPayment.value = false }
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

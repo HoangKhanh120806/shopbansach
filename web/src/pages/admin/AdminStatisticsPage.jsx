@@ -40,7 +40,7 @@ export default function AdminStatisticsPage() {
         if (!isCancelledStatus(order.status)) {
           const completed = isCompletedStatus(order.status);
           for (const item of order.items || []) {
-            bookSales[item.title] = (bookSales[item.title] || 0) + Number(item.quantity || 0);
+            if (completed) bookSales[item.title] = (bookSales[item.title] || 0) + Number(item.quantity || 0);
             if (completed) {
               const ownerKey = (item.ownerId || '').trim() || 'unknown';
               shopRevenueByOwner[ownerKey] =

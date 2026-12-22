@@ -1,42 +1,44 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
-import { RequireAuth, RequireRole } from './components/RouteGuards';
+import { LoadingScreen, RequireAuth, RequireRole } from './components/RouteGuards';
 import { AuthProvider } from './contexts/AuthContext';
 import { CartProvider } from './contexts/CartContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
-import AddEditAddressPage from './pages/account/AddEditAddressPage';
-import AddressListPage from './pages/account/AddressListPage';
-import ChatListPage from './pages/account/ChatListPage';
-import ChatPage from './pages/account/ChatPage';
-import EditProfilePage from './pages/account/EditProfilePage';
-import NotificationsPage from './pages/account/NotificationsPage';
-import OrderHistoryPage from './pages/account/OrderHistoryPage';
-import ProfilePage from './pages/account/ProfilePage';
-import SettingsPage from './pages/account/SettingsPage';
-import AdminBookManagePage from './pages/admin/AdminBookManagePage';
-import AdminHomePage from './pages/admin/AdminHomePage';
-import AdminOrderManagePage from './pages/admin/AdminOrderManagePage';
-import AdminStatisticsPage from './pages/admin/AdminStatisticsPage';
-import AdminUserManagePage from './pages/admin/AdminUserManagePage';
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-import AddEditBookPage from './pages/seller/AddEditBookPage';
-import MyShopPage from './pages/seller/MyShopPage';
-import RevenueDetailPage from './pages/seller/RevenueDetailPage';
-import SellerOrderManagePage from './pages/seller/SellerOrderManagePage';
-import BookDetailPage from './pages/store/BookDetailPage';
-import CartPage from './pages/store/CartPage';
-import CheckoutPage from './pages/store/CheckoutPage';
-import FeaturedBooksPage from './pages/store/FeaturedBooksPage';
-import HomePage from './pages/store/HomePage';
-import SearchPage from './pages/store/SearchPage';
-import SellerShopPage from './pages/store/SellerShopPage';
-import ThankYouPage from './pages/store/ThankYouPage';
-import WishlistPage from './pages/store/WishlistPage';
 import { UserRole } from './utils/constants';
+
+const AddEditAddressPage = lazy(() => import('./pages/account/AddEditAddressPage'));
+const AddressListPage = lazy(() => import('./pages/account/AddressListPage'));
+const ChatListPage = lazy(() => import('./pages/account/ChatListPage'));
+const ChatPage = lazy(() => import('./pages/account/ChatPage'));
+const EditProfilePage = lazy(() => import('./pages/account/EditProfilePage'));
+const NotificationsPage = lazy(() => import('./pages/account/NotificationsPage'));
+const OrderHistoryPage = lazy(() => import('./pages/account/OrderHistoryPage'));
+const ProfilePage = lazy(() => import('./pages/account/ProfilePage'));
+const SettingsPage = lazy(() => import('./pages/account/SettingsPage'));
+const AdminBookManagePage = lazy(() => import('./pages/admin/AdminBookManagePage'));
+const AdminHomePage = lazy(() => import('./pages/admin/AdminHomePage'));
+const AdminOrderManagePage = lazy(() => import('./pages/admin/AdminOrderManagePage'));
+const AdminStatisticsPage = lazy(() => import('./pages/admin/AdminStatisticsPage'));
+const AdminUserManagePage = lazy(() => import('./pages/admin/AdminUserManagePage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'));
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const AddEditBookPage = lazy(() => import('./pages/seller/AddEditBookPage'));
+const MyShopPage = lazy(() => import('./pages/seller/MyShopPage'));
+const RevenueDetailPage = lazy(() => import('./pages/seller/RevenueDetailPage'));
+const SellerOrderManagePage = lazy(() => import('./pages/seller/SellerOrderManagePage'));
+const BookDetailPage = lazy(() => import('./pages/store/BookDetailPage'));
+const CartPage = lazy(() => import('./pages/store/CartPage'));
+const CheckoutPage = lazy(() => import('./pages/store/CheckoutPage'));
+const FeaturedBooksPage = lazy(() => import('./pages/store/FeaturedBooksPage'));
+const HomePage = lazy(() => import('./pages/store/HomePage'));
+const SearchPage = lazy(() => import('./pages/store/SearchPage'));
+const SellerShopPage = lazy(() => import('./pages/store/SellerShopPage'));
+const ThankYouPage = lazy(() => import('./pages/store/ThankYouPage'));
+const WishlistPage = lazy(() => import('./pages/store/WishlistPage'));
 
 function AppRoutes() {
   return (
@@ -245,7 +247,9 @@ export default function App() {
           <NotificationProvider>
             <CartProvider>
               <BrowserRouter>
-                <AppRoutes />
+                <Suspense fallback={<LoadingScreen />}>
+                  <AppRoutes />
+                </Suspense>
               </BrowserRouter>
             </CartProvider>
           </NotificationProvider>

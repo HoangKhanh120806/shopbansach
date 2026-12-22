@@ -1,5 +1,7 @@
 package com.example.shopbansach.view
 
+import com.example.shopbansach.data.model.Constants
+import com.example.shopbansach.utils.PaymentUtils
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -98,6 +100,10 @@ fun AdminOrderManageScreen(
                     items(uiState.filteredOrders, key = { it.id }) { order ->
                         AdminOrderItemCard(
                             order = order,
+                            amountDue = uiState.orders.filter {
+                                it.status == Constants.OrderStatus.PENDING_PAYMENT && it.userId == order.userId &&
+                                    it.paymentCode == order.paymentCode && it.createdAt == order.createdAt
+                            }.sumOf { it.totalPrice },
                             onStatusChange = { newStatus ->
                                 viewModel.updateOrderStatus(order.id, newStatus)
                             }
@@ -112,6 +118,7 @@ fun AdminOrderManageScreen(
 @Composable
 fun AdminOrderItemCard(
     order: Order,
+    amountDue: Long,
     onStatusChange: (String) -> Unit
 ) {
     var showStatusDialog by remember { mutableStateOf(false) }
@@ -136,6 +143,7 @@ fun AdminOrderItemCard(
 
                 AssistChip(
                     onClick = { showStatusDialog = true },
+                    enabled = Constants.allowedNextOrderStatuses(order.status).isNotEmpty(),
                     label = { Text(order.status) },
                     trailingIcon = { Icon(Icons.Default.FilterList, null, modifier = Modifier.size(16.dp)) }
                 )
@@ -156,6 +164,18 @@ fun AdminOrderItemCard(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
+            Text("Thanh toán: ${PaymentUtils.getPaymentMethodName(order.paymentMethod)}" +
+                order.paymentCode.takeIf { it.isNotBlank() && PaymentUtils.isOnlinePayment(order.paymentMethod) }
+                    ?.let { " · Mã CK: $it" }.orEmpty(), fontSize = 13.sp)
+            if (order.status == Constants.OrderStatus.PENDING_PAYMENT) {
+                val overdue = System.currentTimeMillis() - order.createdAt > 24 * 60 * 60 * 1000L
+                Text(
+                    "Cần nhận: ${CurrencyUtils.formatPrice(amountDue)}" + if (overdue) " · QUÁ HẠN" else "",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(text = "Tổng tiền:", fontWeight = FontWeight.Bold)
                 Text(

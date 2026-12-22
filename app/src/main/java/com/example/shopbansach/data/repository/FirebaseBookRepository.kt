@@ -242,24 +242,6 @@ class FirebaseBookRepository {
         }
     }
 
-    suspend fun updateStockWithCheck(bookId: String, quantityPurchased: Int): Result<Unit> {
-        return try {
-            if (bookId.isBlank() || quantityPurchased <= 0) {
-                throw Exception("Số lượng mua không hợp lệ")
-            }
-            val bookRef = booksCollection.document(bookId)
-            firestore.runTransaction { transaction ->
-                val snapshot = transaction.get(bookRef)
-                val currentStock = snapshot.getLong("stock") ?: 0L
-                if (currentStock < quantityPurchased.toLong()) throw Exception("Hết hàng")
-                transaction.update(bookRef, "stock", currentStock - quantityPurchased.toLong())
-            }.await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
     suspend fun deleteBook(bookId: String): Result<Unit> {
         return try {
             val currentUserId = auth.currentUser?.uid ?: throw Exception("Chưa đăng nhập")

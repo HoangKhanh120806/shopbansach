@@ -91,7 +91,13 @@ class OrderRepository {
                 .whereArrayContains("sellerIds", sellerId)
                 .get().await()
 
-            snapshot.toObjects(Order::class.java).sortedByDescending { it.createdAt }
+            snapshot.toObjects(Order::class.java)
+                // Shop không thấy đơn online chưa được xác nhận tiền
+                .filterNot {
+                    it.status == Constants.OrderStatus.PENDING_PAYMENT ||
+                        (it.paymentMethod == "momo" && !it.paid && Constants.isCancelledStatus(it.status))
+                }
+                .sortedByDescending { it.createdAt }
         } catch (e: Exception) {
             Log.e("OrderRepo", "Error getting orders for seller: ${e.message}")
             emptyList()
@@ -172,7 +178,49 @@ class OrderRepository {
                     }
                 }
 
-                transaction.update(orderRef, "status", newStatus)
+                if (order.status == Constants.OrderStatus.PENDING_PAYMENT && !isAdmin) {
+                    throw Exception("Chỉ admin được xử lý đơn chờ thanh toán")
+                }
+                // Ghi status và paid trong cùng một lệnh để khớp với rules
+                if (order.status == Constants.OrderStatus.PENDING_PAYMENT &&
+                    newStatus == Constants.OrderStatus.PENDING) {
+                    transaction.update(orderRef, "status", newStatus, "paid", true)
+                } else {
+                    transaction.update(orderRef, "status", newStatus)
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Người mua tự hủy đơn chưa thanh toán và trả lại tồn kho */
+    suspend fun cancelUnpaidOrder(orderId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(Exception("Vui lòng đăng nhập để hủy đơn"))
+        return try {
+            firestore.runTransaction { transaction ->
+                val orderRef = ordersCollection.document(orderId)
+                val order = transaction.get(orderRef).toObject(Order::class.java)
+                    ?: throw Exception("Không tìm thấy đơn hàng")
+                if (order.userId != uid || order.status != Constants.OrderStatus.PENDING_PAYMENT) {
+                    throw Exception("Chỉ hủy được đơn đang chờ thanh toán của bạn")
+                }
+                val quantities = order.items.groupBy { it.bookId }
+                    .mapValues { entry -> entry.value.sumOf { it.quantity } }
+                val books = quantities.keys.associateWith { transaction.get(booksCollection.document(it)) }
+                quantities.forEach { (bookId, quantity) ->
+                    val book = books.getValue(bookId)
+                    if (book.exists()) {
+                        transaction.update(
+                            book.reference,
+                            "stock", (book.getLong("stock") ?: 0L) + quantity,
+                            "lastOrderId", orderId
+                        )
+                    }
+                }
+                transaction.update(orderRef, "status", Constants.OrderStatus.CANCELLED)
             }.await()
             Result.success(Unit)
         } catch (e: Exception) {

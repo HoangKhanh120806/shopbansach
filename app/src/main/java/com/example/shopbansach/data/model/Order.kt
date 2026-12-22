@@ -27,6 +27,14 @@ data class Order(
     @get:PropertyName("sellerIds") @set:PropertyName("sellerIds")
     var sellerIds: List<String> = emptyList(), // Danh sách các shop ID có trong đơn này
 
+    // Nội dung chuyển khoản chung cho các đơn đặt cùng một lần
+    @get:PropertyName("paymentCode") @set:PropertyName("paymentCode")
+    var paymentCode: String = "",
+
+    // Admin đã xác nhận nhận được tiền (đơn online)
+    @get:PropertyName("paid") @set:PropertyName("paid")
+    var paid: Boolean = false,
+
     @get:PropertyName("createdAt") @set:PropertyName("createdAt")
     var createdAt: Long = System.currentTimeMillis()
 )

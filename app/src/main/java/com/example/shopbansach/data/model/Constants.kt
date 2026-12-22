@@ -31,12 +31,13 @@ object Constants {
     }
 
     object OrderStatus {
+        const val PENDING_PAYMENT = "Chờ thanh toán"
         const val PENDING = "Chờ xác nhận"
         const val SHIPPING = "Đang giao"
         const val COMPLETED = "Đã giao"
         const val CANCELLED = "Hủy"
 
-        val ALL = listOf(PENDING, SHIPPING, COMPLETED, CANCELLED)
+        val ALL = listOf(PENDING_PAYMENT, PENDING, SHIPPING, COMPLETED, CANCELLED)
     }
 
     fun isCancelledStatus(status: String): Boolean {
@@ -53,8 +54,9 @@ object Constants {
         val normalized = currentStatus.trim().lowercase()
         return when {
             isCancelledStatus(normalized) || isCompletedStatus(normalized) -> emptyList()
+            normalized == OrderStatus.PENDING_PAYMENT.lowercase() -> listOf(OrderStatus.PENDING, OrderStatus.CANCELLED)
             normalized == OrderStatus.SHIPPING.lowercase() -> listOf(OrderStatus.COMPLETED, OrderStatus.CANCELLED)
-            else -> listOf(OrderStatus.SHIPPING, OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+            else -> listOf(OrderStatus.SHIPPING, OrderStatus.CANCELLED)
         }
     }
 }
