@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,17 +28,29 @@ import com.example.shopbansach.data.model.Order
 import com.example.shopbansach.data.repository.OrderRepository
 import com.example.shopbansach.navigation.Screen
 import com.example.shopbansach.utils.CurrencyUtils
+import com.example.shopbansach.utils.PaymentUtils
 
 @Composable
 fun ThankYouScreen(navController: NavController, orderId: String) {
     val orderRepository = remember { OrderRepository() }
     var orders by remember { mutableStateOf<List<Order>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var selectedOrderForQr by remember { mutableStateOf<Order?>(null) }
 
     LaunchedEffect(orderId) {
         val ids = orderId.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         orders = ids.mapNotNull { id -> orderRepository.getOrderById(id) }
         isLoading = false
+    }
+
+    selectedOrderForQr?.let { targetOrder ->
+        OnlinePaymentDialog(
+            paymentMethod = targetOrder.paymentMethod,
+            totalPrice = targetOrder.totalPrice,
+            transferContent = "DH" + targetOrder.id.takeLast(6).uppercase(),
+            onDismissRequest = { selectedOrderForQr = null },
+            onConfirmPayment = { selectedOrderForQr = null }
+        )
     }
 
     Box(
@@ -107,14 +121,20 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                         Column(
                             modifier = Modifier.padding(24.dp)
                         ) {
-                            Text(
-                                text = "Mã đơn hàng: #${currentOrder.id.takeLast(8).uppercase()}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mã đơn hàng: #${currentOrder.id.takeLast(8).uppercase()}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             currentOrder.items.forEach { item ->
                                 OrderItemRow(
@@ -127,7 +147,20 @@ fun ThankYouScreen(navController: NavController, orderId: String) {
                                 Spacer(modifier = Modifier.height(16.dp))
                             }
 
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp), thickness = 0.5.dp)
+                            if (PaymentUtils.isOnlinePayment(currentOrder.paymentMethod)) {
+                                OutlinedButton(
+                                    onClick = { selectedOrderForQr = currentOrder },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Xem lại Mã QR Thanh Toán", fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

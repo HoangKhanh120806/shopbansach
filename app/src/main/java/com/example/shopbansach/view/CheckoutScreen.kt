@@ -11,7 +11,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +42,7 @@ import com.example.shopbansach.data.model.Constants
 import com.example.shopbansach.navigation.Screen
 import com.example.shopbansach.utils.CurrencyUtils
 import com.example.shopbansach.utils.CustomCard
+import com.example.shopbansach.utils.PaymentUtils
 import com.example.shopbansach.utils.PrimaryButton
 import com.example.shopbansach.utils.SharedTopAppBar
 import com.example.shopbansach.utils.Validator
@@ -69,8 +73,8 @@ fun CheckoutScreen(
     var city by remember { mutableStateOf("") }
     var hasUserEditedAddress by remember { mutableStateOf(false) }
     var lastAppliedAddressId by remember { mutableStateOf<String?>(null) }
-    var selectedPayment by remember { mutableStateOf("cod") }
-    var showMomoDialog by remember { mutableStateOf(false) }
+    var selectedPayment by remember { mutableStateOf(PaymentUtils.PAYMENT_COD) }
+    var showPaymentDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(cartUiState.errorMessage) {
         cartUiState.errorMessage?.let {
@@ -273,8 +277,43 @@ fun CheckoutScreen(
 
                 SectionTitle("Phương thức thanh toán")
                 Spacer(modifier = Modifier.height(12.dp))
-                PaymentOption(selectedPayment == "cod", { selectedPayment = "cod" }, { Icon(Icons.Default.CreditCard, null) }, "Tiền mặt khi nhận hàng (COD)", "Thanh toán khi giao hàng")
-                PaymentOption(selected = false, onClick = { Toast.makeText(context, "Thanh toán ví Momo đang được phát triển", Toast.LENGTH_SHORT).show() }, icon = { Box(Modifier.size(24.dp).background(Color(0xFFA50064).copy(alpha = 0.4f), RoundedCornerShape(4.dp))) }, title = "Ví điện tử Momo", subtitle = "Sắp ra mắt", enabled = false)
+                PaymentOption(
+                    selected = selectedPayment == PaymentUtils.PAYMENT_COD,
+                    onClick = { selectedPayment = PaymentUtils.PAYMENT_COD },
+                    icon = { Icon(Icons.Default.CreditCard, null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "Tiền mặt khi nhận hàng (COD)",
+                    subtitle = "Thanh toán trực tiếp khi nhận sách"
+                )
+                PaymentOption(
+                    selected = selectedPayment == PaymentUtils.PAYMENT_MOMO,
+                    onClick = { selectedPayment = PaymentUtils.PAYMENT_MOMO },
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(Color(0xFFA50064), RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.QrCode2, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    },
+                    title = "Ví điện tử MoMo",
+                    subtitle = "Quét mã QR / Chuyển khoản Ví MoMo"
+                )
+                PaymentOption(
+                    selected = selectedPayment == PaymentUtils.PAYMENT_BANKING,
+                    onClick = { selectedPayment = PaymentUtils.PAYMENT_BANKING },
+                    icon = { Icon(Icons.Default.AccountBalance, null, tint = Color(0xFF1E3A8A)) },
+                    title = "Chuyển khoản Ngân hàng",
+                    subtitle = "Quét mã QR Chuyển khoản VietQR"
+                )
+                PaymentOption(
+                    selected = selectedPayment == PaymentUtils.PAYMENT_CARD,
+                    onClick = { selectedPayment = PaymentUtils.PAYMENT_CARD },
+                    icon = { Icon(Icons.Default.Payments, null, tint = MaterialTheme.colorScheme.tertiary) },
+                    title = "Thẻ ATM / Thẻ quốc tế",
+                    subtitle = "Thanh toán thẻ trực tuyến"
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
